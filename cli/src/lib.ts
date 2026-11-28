@@ -104,9 +104,11 @@ export {
   zenPortConflictOfProject,
   describeZenPortConflict,
   findZenPortHolder,
+  editorsWritingProjectLog,
+  ZEN_CONFLICT_LEAD,
   ZEN_DEFAULT_PORT,
 } from './lib/editor-zen.js';
-export type { ZenLogFinding, ZenPortHolder, ZenPortConflict, ZenConflictOptions } from './lib/editor-zen.js';
+export type { ZenLogFinding, ZenPortHolder, ZenPortConflict, ZenConflictOptions, ZenHolderDeps } from './lib/editor-zen.js';
 export { waitForReady } from './lib/wait-for-ready.js';
 export { bootstrapLocal, planBuildSteps, ridForPlatform } from './lib/bootstrap-local.js';
 export { update, updateProject, findUnrealProjectRoot, readPluginVersion } from './lib/update.js';

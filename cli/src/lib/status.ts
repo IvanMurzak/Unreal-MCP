@@ -11,7 +11,7 @@ import { probePing } from '../utils/probe.js';
 import { asError } from '../utils/error.js';
 import { blockingDialogOfProject } from './editor-modal.js';
 import { listEditorDialogs } from './editor-dialogs.js';
-import { editorsWritingProjectLog, zenPortConflictOfProject } from './editor-zen.js';
+import { editorsWritingProjectLog, zenPortConflictOfProject, type ZenPortConflict } from './editor-zen.js';
 import { listProcesses, selectEditorProcesses } from './close.js';
 import type { StatusOptions, StatusReport } from './types.js';
 
@@ -30,6 +30,7 @@ export async function getStatus(opts: StatusOptions = {}): Promise<StatusReport>
   };
 
   let projectDir: string | undefined;
+  let zenCheck: (() => ZenPortConflict | undefined) | undefined;
   if (opts.projectDir) {
     projectDir = path.resolve(opts.projectDir);
     const uproject = readUProject(projectDir);
@@ -57,15 +58,15 @@ export async function getStatus(opts: StatusOptions = {}): Promise<StatusReport>
         // The plugin publishes the dialog on top with its buttons; the log line covers a plugin that does not.
         const dialogs = listEditorDialogs(uproject.projectDir, pids, opts.dialogIo);
         const modalDialog = dialogs[0]?.title ?? (writesProjectLog ? blockingDialogOfProject(uproject, opts.readLogTail) : undefined);
-        const zenPortConflict = writesProjectLog
-          ? zenPortConflictOfProject(uproject, { readTail: opts.readLogTail, holder: opts.zenHolderImpl, listEditors: () => logWriters })
-          : undefined;
+        // Checked after the probe: an editor that answers got past its Zen server (no holder lookup for it).
+        if (writesProjectLog) {
+          zenCheck = () => zenPortConflictOfProject(uproject, { readTail: opts.readLogTail, holder: opts.zenHolderImpl, listEditors: () => logWriters });
+        }
         report.editor = {
           running: pids.length > 0,
           pids,
           ...(modalDialog !== undefined ? { modalDialog } : {}),
           ...(dialogs.length > 0 ? { dialogs } : {}),
-          ...(zenPortConflict ? { zenPortConflict } : {}),
         };
       }
     }
@@ -97,7 +98,8 @@ export async function getStatus(opts: StatusOptions = {}): Promise<StatusReport>
     }
   }
   // An editor that answers got past its Zen server (another DDC node, or a dismissed message): no conflict to report.
-  if (report.reachable === true) delete report.editor?.zenPortConflict;
+  const zenPortConflict = report.editor && report.reachable !== true ? zenCheck?.() : undefined;
+  if (report.editor && zenPortConflict) report.editor.zenPortConflict = zenPortConflict;
 
   return report;
 }

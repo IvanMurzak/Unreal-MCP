@@ -63,8 +63,11 @@ const ACCESS_DENIED = /Failed to open running process for terminate (\d+): 5\b/;
 /** The `[2026.11.28-16.26.08:868][  0]` prefix of an editor log line. */
 const LOG_PREFIX = /^\[[^\]]*\]\[[^\]]*\]/;
 const FATAL = [/ZenLocal: Readiness check failed/, /no writable nodes/];
-/** ZenLocal came up after all (e.g. the other zenserver went away): no conflict from here on. */
-const RECOVERED = /ZenLocal: Using ZenServer HTTP service at .*status: OK/;
+/**
+ * ZenLocal came up after all (e.g. the other zenserver went away), or the engine finished its init past it (the message
+ * was dismissed, another DDC node served): no conflict from here on.
+ */
+const RECOVERED = /ZenLocal: Using ZenServer HTTP service at .*status: OK|LogInit: Display: Engine is initialized/;
 
 /** The Zen start failure in an editor log (the text of one editor run), or `undefined` when Zen is fine or unmentioned. */
 export function zenPortConflictInLog(text: string): ZenLogFinding | undefined {
@@ -186,7 +189,7 @@ export function windowsListener(out: string | undefined, port: number): number |
     // Proto  Local Address  Foreign Address  State  PID
     // The state column is localized (LISTENING, ABHÖREN, ...): a listener is the row with no foreign end (`*:0`).
     if (cols.length >= 5 && /^TCP/i.test(cols[0]!) && cols[1]!.endsWith(`:${port}`) && /:0$/.test(cols[2]!)) {
-      const pid = Number(cols[4]);
+      const pid = Number(cols[cols.length - 1]);
       // pid 4 is the kernel's HTTP service (http.sys), which listens for a zenserver started with `--http httpsys`.
       if (Number.isInteger(pid) && pid > 0 && pid !== 4) return pid;
     }
@@ -207,7 +210,8 @@ export function windowsTasks(out: string | undefined): ZenPortHolder[] {
       pid,
       name: cols[0],
       ...(cols[3] !== '' && Number.isInteger(session) ? { sessionId: session } : {}),
-      ...(user && user !== 'N/A' ? { user } : {}),
+      // `DOMAIN\user`; anything else is the (localized) "N/A" of a process this caller may not inspect.
+      ...(user.includes('\\') ? { user } : {}),
     });
   }
   return tasks;

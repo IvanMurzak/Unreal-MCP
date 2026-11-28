@@ -375,8 +375,10 @@ export function sessionFailureMessage(err: unknown, url: string, projectDir?: st
   const log = logged ? `. Editor log: ${editorLogPath(project)}` : '';
   // The editor that exited or never answered may have stopped on its Zen server: say so (unless the message already
   // does). An editor that never launched wrote no log: the one there is an older run's.
-  const zen = logged && err.reason !== 'launch-failed' ? zenPortConflictOfProject(project, zenOptions) : undefined;
-  const zenHint = zen && !message.includes(ZEN_CONFLICT_LEAD) ? `. ${zen.message}` : '';
+  const zen = logged && err.reason !== 'launch-failed' && !message.includes(ZEN_CONFLICT_LEAD)
+    ? zenPortConflictOfProject(project, zenOptions)
+    : undefined;
+  const zenHint = zen ? `. ${zen.message}` : '';
   return `${message} (local MCP server: ${url})${foreign ? `. ${FOREIGN_NOT_READY_HINT}` : ''}${zenHint}${log}`;
 }
 
