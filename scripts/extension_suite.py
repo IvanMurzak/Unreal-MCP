@@ -21,6 +21,7 @@ from extension_release import components as extensions, supports_engine
 from ue_machine_lock import machine_lock
 import ubt_conflict
 import ue_json
+import ue_zen
 
 ROOT = Path(__file__).resolve().parents[1]
 EXCLUDED = {"Binaries", "Intermediate", "Saved", "DerivedDataCache", ".git", ".vs", "node_modules"}
@@ -235,7 +236,8 @@ def kill_owned(process: subprocess.Popen) -> None:
 
 
 def automation(engine: Path, project: Path, selected: list[str], timeout: int,
-               server: Path | None = None, bridge: Path | None = None, result_file: Path | None = None) -> dict:
+               server: Path | None = None, bridge: Path | None = None, result_file: Path | None = None, *,
+               zen_dir: Path) -> dict:
     report = project.parent / "Reports" / time.strftime("%Y%m%d-%H%M%S")
     report.mkdir(parents=True)
     if result_file:
@@ -269,7 +271,7 @@ def automation(engine: Path, project: Path, selected: list[str], timeout: int,
     command = [str(engine / UE_EDITOR), str(project),
                "-nullrhi", "-nosplash", "-unattended", "-NoSound", "-log",
                "-ExecCmds=Automation RunTests Group:UnrealMcpSuite", f"-ReportExportPath={report}",
-               f"-abslog={report / 'editor.log'}"]
+               f"-abslog={report / 'editor.log'}", *ue_zen.editor_args(zen_dir)]
     editor = None
     try:
         editor = subprocess.Popen(command, env=env, cwd=project.parent, stdout=subprocess.DEVNULL, stderr=subprocess.STDOUT,
@@ -361,7 +363,9 @@ def main() -> int:
             project = prepare(engine, profile, selected, output, core_tests=True)
             if args.mode != "prepare":
                 build(engine, project)
-                result = automation(engine, project, selected, args.timeout, args.server, args.bridge, args.result_file)
+                # One private Zen store per output root (this checkout), shared by its profiles: DEV-296, scripts/ue_zen.py.
+                result = automation(engine, project, selected, args.timeout, args.server, args.bridge, args.result_file,
+                                    zen_dir=output / "zen")
                 write_json(project.parent / "suite-result.json", result)
                 if args.result_file:
                     write_json(args.result_file, result)

@@ -313,6 +313,12 @@ def smoke_host(_args) -> None:
     add_job_env("SMOKE_LOGS", str(uproject.parent / "Saved/Logs"))
 
 
+def zen_data_dir() -> Path:
+    """The suite's private Zen store (extension_suite.py), shared with the smoke host on this runner (DEV-296)."""
+    from extension_suite import default_output
+    return default_output() / "zen"
+
+
 def build_host(_args) -> None:
     """Incremental host editor build with this checkout's plugin (and the host's game module) for this engine."""
     uproject = Path(env("HOST_UPROJECT"))
@@ -357,7 +363,7 @@ def smoke(_args) -> None:
         print(f"chain: smoke server UNREAL_MCP_SERVER_PATH={server}")
         print((Path(server).parent / "chain-identity.json").read_text(encoding="utf-8"))
     code = run([sys.executable, ROOT / "scripts/connection_smoke.py", "--mode", "custom", "--project", env("HOST_UPROJECT"),
-                "--ue", env("UE_EDITOR_CMD"), "--server-port", "18080", "--timeout", "240",
+                "--ue", env("UE_EDITOR_CMD"), "--server-port", "18080", "--timeout", "240", "--zen-data-dir", zen_data_dir(),
                 "--record-out", temp() / "chain-record/raw.json", "--battery", ROOT / "tests/chain-fixtures/battery.json"], cwd=ROOT)
     if code != 0:
         raise StepError(f"connection + tool smoke FAILED (exit {code})")

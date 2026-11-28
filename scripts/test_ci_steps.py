@@ -1,4 +1,5 @@
-"""Tests for the CI step scripts: .github/scripts/ue_ci.py, .github/scripts/ue_env.py, scripts/ue_machine_lock.py, scripts/ue_json.py."""
+"""Tests for the CI step scripts: .github/scripts/ue_ci.py, .github/scripts/ue_env.py, scripts/ue_machine_lock.py, scripts/ue_json.py,
+scripts/ue_zen.py."""
 from __future__ import annotations
 
 import base64
@@ -8,6 +9,7 @@ import json
 import os
 from pathlib import Path, PureWindowsPath
 import re
+import socket
 import subprocess
 import sys
 import tempfile
@@ -33,6 +35,7 @@ ci = load("ue_ci", ROOT / ".github/scripts/ue_ci.py")
 ue_env = load("ue_env", ROOT / ".github/scripts/ue_env.py")
 import ue_json  # noqa: E402
 import ue_machine_lock as lock  # noqa: E402  (scripts/ is on sys.path under `unittest discover -s scripts`)
+import ue_zen  # noqa: E402
 
 # The negative tests below drive real guards, which print `::error::` / `::warning::` workflow commands
 # (in-process and from child processes). On a runner those lines would become annotations on a green job,
@@ -683,6 +686,41 @@ class UeJsonTests(unittest.TestCase):
             path = Path(folder) / "UnrealMCP.uplugin"
             path.write_bytes(b'\xef\xbb\xbf{"Modules": [{"Name": "A"},],}')
             self.assertEqual(ci.module_names(path), ["A"])
+
+
+class UeZenTests(unittest.TestCase):
+    """DEV-296: every launched editor gets a private Zen (own data dir, own port), never the engine's 8558."""
+
+    def test_the_editor_gets_its_own_data_dir_and_port(self):
+        with tempfile.TemporaryDirectory() as folder, mock.patch("builtins.print"):
+            data = Path(folder) / "zen"
+            args = ue_zen.editor_args(data)
+            self.assertTrue(data.is_dir())
+            self.assertEqual(args[0], f"-ZenDataPath={data.resolve()}")
+            match = re.fullmatch(r"-ini:Engine:\[Zen\.AutoLaunch\]:DesiredPort=(\d+)", args[1])
+            port = int(match.group(1))
+            self.assertNotEqual(port, ue_zen.ZEN_DEFAULT_PORT)
+            self.assertTrue(ue_zen.PORT_BASE <= port < ue_zen.PORT_BASE + ue_zen.PORT_SLOTS)
+            self.assertLess(port, 32768)  # UE hands the port to zenserver as an int16
+
+    def test_a_data_dir_keeps_its_port_and_a_busy_port_is_skipped(self):
+        data = Path("/x/zen")
+        first = ue_zen.zen_port(data)
+        self.assertEqual(ue_zen.zen_port(data), first)
+        with mock.patch.object(ue_zen, "_bindable", side_effect=lambda port: port != first):
+            second = ue_zen.zen_port(data)
+        self.assertNotEqual(second, first)
+        self.assertTrue(ue_zen.PORT_BASE <= second < ue_zen.PORT_BASE + ue_zen.PORT_SLOTS)
+
+    def test_no_free_port_fails_loud(self):
+        with mock.patch.object(ue_zen, "_bindable", return_value=False), self.assertRaises(RuntimeError):
+            ue_zen.zen_port(Path("/x/zen"))
+
+    def test_a_held_port_is_not_bindable(self):
+        with socket.socket() as holder:
+            holder.bind(("127.0.0.1", 0))
+            holder.listen()
+            self.assertFalse(ue_zen._bindable(holder.getsockname()[1]))
 
 
 class MachineLockCliTests(unittest.TestCase):

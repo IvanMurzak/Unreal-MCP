@@ -429,13 +429,14 @@ class MonorepoTests(unittest.TestCase):
             argv = ['extension_suite.py', '--engine', str(engine), '--output', str(root / 'out'), '--mode', 'full',
                     '--extensions', 'UnrealAILandscape', '--bridge', str(bridge)]
             with patch.object(suite, 'machine_lock'), patch.object(suite, 'build', lambda engine, project: None), \
-                    patch.object(suite, 'automation', lambda engine, project, selected, timeout, server, bridge_path, *a: ran.append((server, bridge_path)) or {}), \
+                    patch.object(suite, 'automation', lambda engine, project, selected, timeout, server, bridge_path, *a, zen_dir: ran.append((server, bridge_path, zen_dir)) or {}), \
                     patch.object(suite_dependencies, 'published_server', published_server), \
                     patch.object(suite_dependencies, 'published_bridge', published_bridge), \
                     patch.object(suite.sys, 'argv', argv):
                 self.assertEqual(suite.main(), 0)
             self.assertEqual(fetched, ['server'], 'only the missing server is fetched')
-            self.assertEqual(ran, [(published, bridge.resolve())], 'the given bridge reaches the live E2E')
+            # DEV-296: the editor's private Zen store lives in the output root (scripts/ue_zen.py).
+            self.assertEqual(ran, [(published, bridge.resolve(), (root / 'out').resolve() / 'zen')], 'the given bridge reaches the live E2E')
 
             missing = argv[:-1] + [str(root / 'nope')]
             with patch.object(suite, 'machine_lock'), patch.object(suite.sys, 'argv', missing):
