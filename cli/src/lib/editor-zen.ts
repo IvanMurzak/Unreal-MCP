@@ -172,7 +172,8 @@ export function windowsListener(out: string | undefined, port: number): number |
   for (const line of out?.split(/\r?\n/) ?? []) {
     const cols = line.trim().split(/\s+/);
     // Proto  Local Address  Foreign Address  State  PID
-    if (cols.length >= 5 && /^TCP/i.test(cols[0]!) && cols[1]!.endsWith(`:${port}`) && /^LISTEN/i.test(cols[3]!)) {
+    // The state column is localized (LISTENING, ABHÖREN, ...): a listener is the row with no foreign end (`*:0`).
+    if (cols.length >= 5 && /^TCP/i.test(cols[0]!) && cols[1]!.endsWith(`:${port}`) && /:0$/.test(cols[2]!)) {
       const pid = Number(cols[4]);
       // pid 4 is the kernel's HTTP service (http.sys), which listens for a zenserver started with `--http httpsys`.
       if (Number.isInteger(pid) && pid > 0 && pid !== 4) return pid;
@@ -293,6 +294,9 @@ export function zenPortConflictOfProject(
     }
   }
   const holder = (options.holder ?? findZenPortHolder)(finding.port, finding.pid);
+  // Only a failed launch, no zenserver named in the log and none on the port: zenserver itself would not start
+  // (missing, blocked), not a port conflict.
+  if (holder === undefined && finding.pid === undefined) return undefined;
   return { ...finding, ...(holder ? { holder } : {}), message: describeZenPortConflict(finding, holder) };
 }
 

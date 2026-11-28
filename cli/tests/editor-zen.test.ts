@@ -108,6 +108,9 @@ describe('Zen port holder', () => {
     expect(windowsListener(NETSTAT, 8558)).toBe(32088);
     expect(windowsListener(NETSTAT, 18558 + 1)).toBeUndefined();
     expect(windowsListener('  TCP    [::1]:8558    [::]:0    LISTENING    55', 8558)).toBe(55);
+    // A German Windows: the state column is localized; an established connection is no listener.
+    expect(windowsListener('  TCP    127.0.0.1:8558    0.0.0.0:0    ABHÖREN    66', 8558)).toBe(66);
+    expect(windowsListener('  TCP    127.0.0.1:8558    127.0.0.1:50000    HERGESTELLT    67', 8558)).toBeUndefined();
     // http.sys listens for a zenserver started with --http httpsys: that pid names no zenserver.
     expect(windowsListener('  TCP    0.0.0.0:8558    0.0.0.0:0    LISTENING    4', 8558)).toBeUndefined();
     expect(windowsTasks(TASK_OTHER)).toEqual([{ pid: 32088, name: 'zenserver.exe', sessionId: 0, user: 'NT AUTHORITY\\NETWORK SERVICE' }]);
@@ -179,6 +182,10 @@ describe('Zen port conflict of a project', () => {
     fs.writeFileSync(leaseFile, JSON.stringify(lease));
     expect(zenPortConflictOfProject(p, { holder, listEditors: () => running, logMtime: () => Date.now() })).toBeUndefined();
     expect(zenPortConflictOfProject(p, { holder, listEditors: () => running, logMtime: () => Date.now() + 120_000 })).toBeDefined();
+    // Only a failed launch, no zenserver named and none on the port: zenserver would not start, no port conflict.
+    const launchOnly = project(`${LAUNCH}\n${READINESS}\n`);
+    expect(zenPortConflictOfProject(launchOnly, { holder: () => undefined })).toBeUndefined();
+    expect(zenPortConflictOfProject(launchOnly, { holder })).toBeDefined();
     // The holder is looked up only for a conflict.
     let asked = 0;
     const clean = project('LogInit: Display: Engine is initialized.\n');
@@ -192,6 +199,11 @@ describe('Zen port conflict of a project', () => {
     const r = await getStatus({ projectDir: p.projectDir, noProbe: true, listProcessesImpl: () => running, zenHolderImpl: holder });
     expect(r.editor?.zenPortConflict).toMatchObject({ port: 8558, pid: 32088, holder: { pid: 32088 } });
     expect(r.editor?.zenPortConflict?.message).toContain('The Unreal Editor cannot start its Zen storage server');
+    // An editor that answers got past it.
+    const ok = (async () => ({ ok: true, status: 200, text: async () => '{}', json: async () => ({}) })) as unknown as typeof fetch;
+    const answering = await getStatus({ projectDir: p.projectDir, fetchImpl: ok, listProcessesImpl: () => running, zenHolderImpl: holder });
+    expect(answering.reachable).toBe(true);
+    expect(answering.editor?.zenPortConflict).toBeUndefined();
     const closed = await getStatus({ projectDir: p.projectDir, noProbe: true, listProcessesImpl: () => [], zenHolderImpl: holder });
     expect(closed.editor?.zenPortConflict).toBeUndefined();
     // A -abslog run writes elsewhere: the project log is not its own.
@@ -265,7 +277,48 @@ describe('Zen port conflict in an editor session', () => {
       readyTimeoutMs: 1000,
     });
     await expect(session.ensure({ mode: 'headless' })).rejects.toThrow('port 8558 is held by zenserver.exe (pid 39204) of another account');
+    // The failure says it: no warning besides.
+    expect(warnings).toEqual([]);
+  });
+
+  it('warns once while it waits for the editor it started, and the failure names it', async () => {
+    const { createUnrealSession } = await import('../src/lib/session.js');
+    const dir = tmp();
+    const uprojectPath = writeUProject(dir, 'Game');
+    const info = { projectDir: dir, projectName: 'Game' };
+    const refused = (async () => {
+      throw Object.assign(new Error('refused'), { cause: { code: 'ECONNREFUSED' } });
+    }) as unknown as typeof fetch;
+    const alive = new Set<number>();
+    const warnings: string[] = [];
+    const session = createUnrealSession({
+      projectDir: dir,
+      connection: { url: 'http://localhost:5199', connectionMode: 'Custom' },
+      fetchImpl: refused,
+      listProcessesImpl: () => [...alive].map((pid) => ({ pid, commandLine: `UnrealEditor.exe "${uprojectPath}"` })),
+      processOps: {
+        // The started editor writes a new log that hits the Zen conflict.
+        spawnDetached: async () => {
+          fs.mkdirSync(path.dirname(editorLogPath(info)), { recursive: true });
+          setTimeout(() => fs.writeFileSync(editorLogPath(info), REAL_57.join('\r\n')), 20);
+          alive.add(777);
+          return 777;
+        },
+        isAlive: (pid) => alive.has(pid),
+        processStart: async (pid) => (alive.has(pid) ? 'start' : undefined),
+        sleep: (ms) => new Promise((r) => setTimeout(r, Math.min(ms, 10))),
+      },
+      editorBinary: 'UnrealEditor.exe',
+      beforeLaunch: async () => {},
+      zenHolderImpl: () => ({ pid: 39204, name: 'zenserver.exe', otherUser: true }),
+      onWarning: (message) => warnings.push(message),
+      // The session's process list is reused for 5 s: the started editor shows up after that.
+      readyTimeoutMs: 6_500,
+    });
+    const failure = await session.ensure({ mode: 'headless' }).then(() => undefined, (err: unknown) => err);
+    expect(failure).toBeInstanceOf(EditorSessionError);
     expect(warnings).toHaveLength(1);
     expect(warnings[0]).toContain('may not shut down (access denied)');
-  });
+    expect(sessionFailureMessage(failure, 'http://localhost:5199', dir, { holder: () => ({ pid: 39204 }) })).toContain('cannot start its Zen storage server');
+  }, 20_000);
 });

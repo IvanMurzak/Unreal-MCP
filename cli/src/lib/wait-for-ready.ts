@@ -43,13 +43,17 @@ export async function waitForReady(opts: WaitForReadyOptions = {}): Promise<Wait
 
   // A project's editor that cannot start its Zen server never answers: say why instead of waiting out the timeout.
   const project = opts.projectDir ? readUProject(opts.projectDir) : null;
+  // The process list (a PowerShell spawn on Windows) is read only when the log shows a conflict, at most every 10 s.
+  let listed: { at: number; editors: ReturnType<typeof editorsWritingProjectLog> } | undefined;
+  const listEditors = (p: NonNullable<typeof project>) => {
+    if (listed === undefined || now() - listed.at >= 10_000) {
+      listed = { at: now(), editors: editorsWritingProjectLog((opts.listProcessesImpl ?? listProcesses)(), p) };
+    }
+    return listed.editors;
+  };
   const zenConflict = () =>
     project
-      ? zenPortConflictOfProject(project, {
-          readTail: opts.readLogTail,
-          holder: opts.zenHolderImpl,
-          listEditors: () => editorsWritingProjectLog((opts.listProcessesImpl ?? listProcesses)(), project),
-        })
+      ? zenPortConflictOfProject(project, { readTail: opts.readLogTail, holder: opts.zenHolderImpl, listEditors: () => listEditors(project) })
       : undefined;
 
   const start = now();

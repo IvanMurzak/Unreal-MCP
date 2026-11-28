@@ -96,6 +96,8 @@ export async function getStatus(opts: StatusOptions = {}): Promise<StatusReport>
       report.probeReason = asError(err).message;
     }
   }
+  // An editor that answers got past its Zen server (another DDC node, or a dismissed message): no conflict to report.
+  if (report.reachable === true) delete report.editor?.zenPortConflict;
 
   return report;
 }

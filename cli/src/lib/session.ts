@@ -239,7 +239,9 @@ export function createUnrealSession(options: UnrealSessionOptions): EditorSessio
   // probe (before any wait or launch) finds a published dialog, fail at once so the caller reports it (AWAITING_INPUT).
   // A dialog that appears later, while waiting, is not caught here: cli-core's wait ignores a probe's error.
   // An editor that cannot start its Zen storage server (another session's zenserver holds the port) never answers
-  // either: the first probe fails at once with the reason; while waiting, the reason is reported once as a status.
+  // either: the first probe fails at once with the reason (the failure says it); while waiting (cli-core ignores the
+  // error, and the editor may still recover once the port is free), the reason is a warning, once.
+  let probes = 0;
   let zenReported = false;
   // The holder lookup spawns netstat/tasklist (lsof): once per port and pid, not on every probe.
   const holders = new Map<string, ZenPortHolder | undefined>();
@@ -249,6 +251,7 @@ export function createUnrealSession(options: UnrealSessionOptions): EditorSessio
     return holders.get(key);
   };
   const probeReady = async (): Promise<string | undefined> => {
+    probes += 1;
     const ready = await ((await probeLeased()) ?? probeLocal)();
     if (ready !== undefined) return ready;
     const dialogs = publishedDialogs(projectRoot, { listProcessesImpl: listEditors });
@@ -256,8 +259,10 @@ export function createUnrealSession(options: UnrealSessionOptions): EditorSessio
     const project = readUProject(projectRoot);
     const zen = project ? zenPortConflictOfProject(project, { holder, listEditors: () => editorsWritingProjectLog(listEditors(), project) }) : undefined;
     if (zen) {
-      if (!zenReported) (options.onWarning ?? options.onStatus)?.(zen.message);
-      zenReported = true;
+      if (probes > 1 && !zenReported) {
+        (options.onWarning ?? options.onStatus)?.(zen.message);
+        zenReported = true;
+      }
       throw new EditorSessionError('not-ready', zen.message);
     }
     return undefined;
