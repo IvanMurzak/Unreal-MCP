@@ -638,7 +638,8 @@ writable nodes available` (the other way round, an interactive editor hangs on
 `Failed to terminate zenserver process with pid ...`). So `scripts/ue_zen.py` adds
 `-ZenDataPath=<dir>` and `-ini:Engine:[Zen.AutoLaunch]:DesiredPort=<port>` to the
 `extension_suite.py` and `connection_smoke.py` launches: the store is the checkout's own
-(`<suite output>/zen`, so its DDC stays warm between jobs), and the port is derived from
+(`<suite output>/zen`, so its DDC stays warm between jobs; a local `connection_smoke.py`
+without `--zen-data-dir` uses `<project>/DerivedDataCache/Zen`), and the port is derived from
 that dir in 28558–28657 (the next free one if it is taken), never 8558. UE 5.5–5.8 read
 both the same way. A local run gets the same isolation.
 

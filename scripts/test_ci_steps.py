@@ -726,6 +726,13 @@ class UeZenTests(unittest.TestCase):
         with mock.patch.object(ue_zen.socket, "socket", side_effect=no_ipv6):
             self.assertTrue(ue_zen.PORT_BASE <= ue_zen.zen_port(Path("/x/zen")) < ue_zen.PORT_BASE + ue_zen.PORT_SLOTS)
 
+    def test_an_unexpected_ipv4_bind_error_is_not_free(self):
+        probe = mock.MagicMock()
+        probe.__enter__.return_value = probe
+        probe.bind.side_effect = OSError(errno.EADDRNOTAVAIL, "Cannot assign requested address")
+        with mock.patch.object(ue_zen.socket, "socket", return_value=probe):
+            self.assertFalse(ue_zen._bindable(ue_zen.PORT_BASE))
+
     def test_a_held_port_is_not_bindable(self):
         holders = [(socket.AF_INET, "127.0.0.1")] + ([(socket.AF_INET6, "::1")] if socket.has_ipv6 else [])
         for family, host in holders:

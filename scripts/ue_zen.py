@@ -27,23 +27,26 @@ _BUSY = {errno.EADDRINUSE, errno.EACCES, 10048, 10013}  # 10048/10013: WSAEADDRI
 
 
 def _bindable(port: int) -> bool:
-    """Whether `port` is free on IPv4 and IPv6 (zenserver binds it only when the editor launches it)."""
-    for family, host in ((socket.AF_INET, "0.0.0.0"), (socket.AF_INET6, "::")):
-        try:
-            probe = socket.socket(family, socket.SOCK_STREAM)
-        except OSError:
-            continue  # no such family on this host
-        with probe:
+    """Whether `port` is free on IPv4 and IPv6, wildcard and loopback (zenserver binds it, with --http-forceloopback,
+    only when the editor launches it). A wildcard probe alone can miss a loopback holder (BSD/macOS)."""
+    for family, hosts in ((socket.AF_INET, ("0.0.0.0", "127.0.0.1")), (socket.AF_INET6, ("::", "::1"))):
+        for host in hosts:
             try:
-                if os.name != "nt":
-                    # POSIX: a just-closed zenserver's TIME_WAIT must not move the port (on Windows this flag steals ports).
-                    probe.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
-                if family == socket.AF_INET6:
-                    probe.setsockopt(socket.IPPROTO_IPV6, socket.IPV6_V6ONLY, 1)
-                probe.bind((host, port))
-            except OSError as error:
-                if error.errno in _BUSY:
-                    return False
+                probe = socket.socket(family, socket.SOCK_STREAM)
+            except OSError:
+                break  # no such family on this host
+            with probe:
+                try:
+                    if os.name != "nt":
+                        # POSIX: a just-closed zenserver's TIME_WAIT must not move the port (on Windows this flag steals ports).
+                        probe.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+                    if family == socket.AF_INET6:
+                        probe.setsockopt(socket.IPPROTO_IPV6, socket.IPV6_V6ONLY, 1)
+                    probe.bind((host, port))
+                except OSError as error:
+                    if family == socket.AF_INET6 and error.errno not in _BUSY:
+                        break  # IPv6 present but unusable here (e.g. no ::1): zenserver cannot use it either
+                    return False  # taken, or IPv4 refuses this port for another reason: do not hand it out
     return True
 
 
