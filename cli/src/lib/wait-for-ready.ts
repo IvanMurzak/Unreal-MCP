@@ -7,6 +7,9 @@ import { resolveConnection } from '../utils/config.js';
 import { probePing } from '../utils/probe.js';
 import { asError } from '../utils/error.js';
 import { emitProgress } from './progress.js';
+import { listProcesses } from './close.js';
+import { editorsWritingProjectLog, zenPortConflictOfProject } from './editor-zen.js';
+import { readUProject } from '../utils/project.js';
 import type { WaitForReadyOptions, WaitForReadyResult } from './types.js';
 
 const DEFAULT_TIMEOUT_MS = 120_000;
@@ -38,6 +41,17 @@ export async function waitForReady(opts: WaitForReadyOptions = {}): Promise<Wait
     return { kind: 'failure', success: false, url, elapsedMs: 0, attempts: 0, lastReason: error.message, error };
   }
 
+  // A project's editor that cannot start its Zen server never answers: say why instead of waiting out the timeout.
+  const project = opts.projectDir ? readUProject(opts.projectDir) : null;
+  const zenConflict = () =>
+    project
+      ? zenPortConflictOfProject(project, {
+          readTail: opts.readLogTail,
+          holder: opts.zenHolderImpl,
+          listEditors: () => editorsWritingProjectLog((opts.listProcessesImpl ?? listProcesses)(), project),
+        })
+      : undefined;
+
   const start = now();
   const deadline = start + timeoutMs;
   let attempts = 0;
@@ -54,6 +68,11 @@ export async function waitForReady(opts: WaitForReadyOptions = {}): Promise<Wait
       return { kind: 'success', success: true, url, elapsedMs, attempts };
     }
     lastReason = probe.reason;
+    const zenPortConflict = zenConflict();
+    if (zenPortConflict) {
+      const elapsedMs = now() - start;
+      return { kind: 'failure', success: false, url, elapsedMs, attempts, lastReason: zenPortConflict.message, error: new Error(zenPortConflict.message), zenPortConflict };
+    }
     emitProgress(opts.onProgress, { phase: 'info', message: `Not ready (${probe.reason}) — retrying` });
 
     const remaining = deadline - now();

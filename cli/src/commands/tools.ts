@@ -68,6 +68,7 @@ export const toolsCommand = new Command('tools')
         out.progress(message);
         if (spinner) spinner.text = message;
       },
+      onWarning: (message) => out.warn(message),
     });
     spinner?.stop();
 

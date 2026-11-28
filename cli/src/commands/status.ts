@@ -7,7 +7,7 @@ import { CommandOutput, FAILURE, formatOption } from '../utils/output.js';
 import * as ui from '../utils/ui.js';
 
 export const statusCommand = new Command('status')
-  .description('Report package, project, plugin, running editor and live connection status (exit 18 when a modal dialog blocks the editor)')
+  .description('Report package, project, plugin, running editor and live connection status (exit 18 when a modal dialog blocks the editor, 7 when it cannot start its Zen server)')
   .option('-p, --path <dir>', 'Unreal project directory (defaults to cwd when it holds a .uproject)')
   .option('--url <url>', 'Explicit MCP server URL override')
   .option('--token <token>', 'Bearer token override')
@@ -25,6 +25,7 @@ export const statusCommand = new Command('status')
     const { kind: _kind, success: _success, ...data } = report;
     const modal = report.editor?.modalDialog;
     const dialogs = report.editor?.dialogs ?? [];
+    const zen = report.editor?.zenPortConflict;
 
     if (!out.machine) {
       ui.info(`${report.name} v${report.version}`);
@@ -40,6 +41,7 @@ export const statusCommand = new Command('status')
         ui.label('running', report.editor.running ? `yes (pid ${report.editor.pids.join(', ')})` : 'no');
         if (dialogs.length > 0) for (const d of dialogs) ui.label('blocked by', `modal dialog ${describeDialog(d)} (id ${d.id})`);
         else if (modal !== undefined) ui.label('blocked by', `modal dialog "${modal}"`);
+        if (zen) ui.label('blocked by', `Zen port ${zen.port} held by ${zen.holder?.name ?? 'another zenserver'}${zen.holder?.pid ?? zen.pid ? ` (pid ${zen.holder?.pid ?? zen.pid})` : ''}`);
       }
       if (report.connection.url) {
         ui.heading('Connection:');
@@ -65,6 +67,10 @@ export const statusCommand = new Command('status')
           : `The Unreal Editor is blocked by the modal dialog "${modal}": answer or close it in the editor, or restart the editor.`,
         data,
       );
+      return;
+    }
+    if (zen) {
+      out.fail(FAILURE.unreachable, zen.message, data);
       return;
     }
     out.finish(ExitCode.Success, data);

@@ -56,6 +56,8 @@ export interface ExecPythonOptions {
   /** Start a headless editor with `-nullrhi` (renders nothing: screenshot tools fail). */
   nullrhi?: boolean;
   onStatus?: (message: string) => void;
+  /** A started editor will not become ready for a reason the user must act on (a Zen port conflict). */
+  onWarning?: (message: string) => void;
   /** Test seams: session hooks and the tool call. */
   sessionOptions?: Partial<UnrealSessionOptions>;
   invoke?: (options: RunToolOptions) => Promise<RunToolResult>;
@@ -126,6 +128,7 @@ export async function execPython(options: ExecPythonOptions): Promise<ExecPython
       build: options.build,
       nullrhi: options.nullrhi,
       onStatus: options.onStatus,
+      onWarning: options.onWarning,
       ...options.sessionOptions,
     });
   } catch (err) {

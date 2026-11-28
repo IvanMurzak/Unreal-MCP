@@ -11,6 +11,7 @@ import { probePing } from '../utils/probe.js';
 import { asError } from '../utils/error.js';
 import { blockingDialogOfProject } from './editor-modal.js';
 import { listEditorDialogs } from './editor-dialogs.js';
+import { editorsWritingProjectLog, zenPortConflictOfProject } from './editor-zen.js';
 import { listProcesses, selectEditorProcesses } from './close.js';
 import type { StatusOptions, StatusReport } from './types.js';
 
@@ -55,11 +56,15 @@ export async function getStatus(opts: StatusOptions = {}): Promise<StatusReport>
         // The plugin publishes the dialog on top with its buttons; the log line covers a plugin that does not.
         const dialogs = listEditorDialogs(uproject.projectDir, pids, opts.dialogIo);
         const modalDialog = dialogs[0]?.title ?? (writesProjectLog ? blockingDialogOfProject(uproject, opts.readLogTail) : undefined);
+        const zenPortConflict = writesProjectLog
+          ? zenPortConflictOfProject(uproject, { readTail: opts.readLogTail, holder: opts.zenHolderImpl, listEditors: () => editorsWritingProjectLog(editors, uproject) })
+          : undefined;
         report.editor = {
           running: pids.length > 0,
           pids,
           ...(modalDialog !== undefined ? { modalDialog } : {}),
           ...(dialogs.length > 0 ? { dialogs } : {}),
+          ...(zenPortConflict ? { zenPortConflict } : {}),
         };
       }
     }

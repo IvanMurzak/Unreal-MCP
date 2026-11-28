@@ -104,6 +104,7 @@ export const execCommand = new Command('exec')
         out.progress(message);
         if (spinner) spinner.text = message;
       },
+      onWarning: (message) => out.warn(message),
     });
 
     spinner?.stop();
