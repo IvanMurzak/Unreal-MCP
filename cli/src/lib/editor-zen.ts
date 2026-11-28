@@ -158,8 +158,13 @@ export function findZenPortHolder(port: number, pidHint: number | undefined, dep
   const out = run('lsof', ['-nP', `-iTCP:${port}`, '-sTCP:LISTEN', '-Fpcu']);
   const holder = out === undefined ? undefined : lsofListener(out);
   if (holder === undefined) return pidHint === undefined ? undefined : { pid: pidHint };
-  const self = currentUid();
-  return { pid: holder.pid, ...(holder.name ? { name: holder.name } : {}), ...(holder.uid !== undefined ? { user: uidName(holder.uid), ...(self !== undefined ? { otherUser: holder.uid !== self } : {}) } : {}) };
+  const result: ZenPortHolder = { pid: holder.pid, ...(holder.name ? { name: holder.name } : {}) };
+  if (holder.uid !== undefined) {
+    result.user = uidName(holder.uid);
+    const self = currentUid();
+    if (self !== undefined) result.otherUser = holder.uid !== self;
+  }
+  return result;
 }
 
 /** The pid listening on `port` in `netstat -ano` output (not http.sys, which listens for another process). */

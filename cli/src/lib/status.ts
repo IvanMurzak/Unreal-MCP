@@ -52,12 +52,13 @@ export async function getStatus(opts: StatusOptions = {}): Promise<StatusReport>
         const pids = editors.map((p) => p.pid);
         // A new editor starts a new log: the project log speaks for a dialog only while an editor that writes it runs
         // (one started with -abslog, e.g. a `test` run, writes elsewhere and leaves an older log behind).
-        const writesProjectLog = editors.some((p) => !/-abslog=/i.test(p.commandLine));
+        const logWriters = editorsWritingProjectLog(editors, uproject);
+        const writesProjectLog = logWriters.length > 0;
         // The plugin publishes the dialog on top with its buttons; the log line covers a plugin that does not.
         const dialogs = listEditorDialogs(uproject.projectDir, pids, opts.dialogIo);
         const modalDialog = dialogs[0]?.title ?? (writesProjectLog ? blockingDialogOfProject(uproject, opts.readLogTail) : undefined);
         const zenPortConflict = writesProjectLog
-          ? zenPortConflictOfProject(uproject, { readTail: opts.readLogTail, holder: opts.zenHolderImpl, listEditors: () => editorsWritingProjectLog(editors, uproject) })
+          ? zenPortConflictOfProject(uproject, { readTail: opts.readLogTail, holder: opts.zenHolderImpl, listEditors: () => logWriters })
           : undefined;
         report.editor = {
           running: pids.length > 0,
