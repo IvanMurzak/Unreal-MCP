@@ -3,6 +3,7 @@ scripts/ue_zen.py."""
 from __future__ import annotations
 
 import base64
+import errno
 import hashlib
 import importlib.util
 import json
@@ -716,11 +717,25 @@ class UeZenTests(unittest.TestCase):
         with mock.patch.object(ue_zen, "_bindable", return_value=False), self.assertRaises(RuntimeError):
             ue_zen.zen_port(Path("/x/zen"))
 
+    def test_a_host_without_ipv6_still_finds_a_port(self):
+        real = socket.socket
+        def no_ipv6(family=socket.AF_INET, *a, **k):
+            if family == socket.AF_INET6:
+                raise OSError(errno.EAFNOSUPPORT, "Address family not supported")
+            return real(family, *a, **k)
+        with mock.patch.object(ue_zen.socket, "socket", side_effect=no_ipv6):
+            self.assertTrue(ue_zen.PORT_BASE <= ue_zen.zen_port(Path("/x/zen")) < ue_zen.PORT_BASE + ue_zen.PORT_SLOTS)
+
     def test_a_held_port_is_not_bindable(self):
-        with socket.socket() as holder:
-            holder.bind(("127.0.0.1", 0))
-            holder.listen()
-            self.assertFalse(ue_zen._bindable(holder.getsockname()[1]))
+        holders = [(socket.AF_INET, "127.0.0.1")] + ([(socket.AF_INET6, "::1")] if socket.has_ipv6 else [])
+        for family, host in holders:
+            with self.subTest(host=host), socket.socket(family, socket.SOCK_STREAM) as holder:
+                try:
+                    holder.bind((host, 0))
+                except OSError:
+                    self.skipTest(f"no {host} on this host")
+                holder.listen()
+                self.assertFalse(ue_zen._bindable(holder.getsockname()[1]))
 
 
 class MachineLockCliTests(unittest.TestCase):

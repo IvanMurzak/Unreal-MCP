@@ -12,7 +12,9 @@ never meets another one, in either direction. UE 5.5 to 5.8 read both the same w
 """
 from __future__ import annotations
 
+import errno
 import hashlib
+import os
 from pathlib import Path
 import socket
 
@@ -20,15 +22,28 @@ import socket
 ZEN_DEFAULT_PORT = 8558
 # Below every OS's dynamic range, and below 32768: UE passes the port to zenserver through an int16.
 PORT_BASE, PORT_SLOTS = 28558, 100
+# bind() errors that mean "taken": in use, or reserved (Windows reports an excluded port range as access denied).
+_BUSY = {errno.EADDRINUSE, errno.EACCES, 10048, 10013}  # 10048/10013: WSAEADDRINUSE / WSAEACCES
 
 
 def _bindable(port: int) -> bool:
-    """Whether nothing listens on `port` on loopback (zenserver binds it only when the editor launches it)."""
-    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as probe:
+    """Whether `port` is free on IPv4 and IPv6 (zenserver binds it only when the editor launches it)."""
+    for family, host in ((socket.AF_INET, "0.0.0.0"), (socket.AF_INET6, "::")):
         try:
-            probe.bind(("127.0.0.1", port))
+            probe = socket.socket(family, socket.SOCK_STREAM)
         except OSError:
-            return False
+            continue  # no such family on this host
+        with probe:
+            try:
+                if os.name != "nt":
+                    # POSIX: a just-closed zenserver's TIME_WAIT must not move the port (on Windows this flag steals ports).
+                    probe.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+                if family == socket.AF_INET6:
+                    probe.setsockopt(socket.IPPROTO_IPV6, socket.IPV6_V6ONLY, 1)
+                probe.bind((host, port))
+            except OSError as error:
+                if error.errno in _BUSY:
+                    return False
     return True
 
 
