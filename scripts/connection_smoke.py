@@ -27,7 +27,7 @@ Usage
 -----
   python scripts/connection_smoke.py --mode custom --project <.uproject>
         [--ue <UnrealEditor-Cmd.exe>] [--timeout 180] [--poll 5] [--connect-only]
-        [--keep-editor] [--no-kill-existing] [--server-port 18080]
+        [--keep-editor] [--no-kill-existing] [--server-port 18080] [--zen-data-dir <dir>]
         [--server <gamedev-mcp-server[.exe]>] [--server-version latest|8.0.0]
         [--record-out <raw.json>] [--battery <battery.json>]
 
@@ -55,6 +55,8 @@ import urllib.error
 import urllib.request
 import zipfile
 from pathlib import Path
+
+import ue_zen  # scripts/ (beside this file)
 
 DEFAULT_UE = Path(r"C:\Program Files\Epic Games\UE_5.7\Engine\Binaries\Win64\UnrealEditor-Cmd.exe")
 CONFIG_REL = Path("Saved") / "Config" / "UnrealMcp" / "ai-game-developer-config.json"
@@ -564,6 +566,8 @@ def main() -> int:
     ap.add_argument("--no-kill-existing", action="store_true",
                     help="leave an editor already running on exactly this --project (others are never touched)")
     ap.add_argument("--server-port", type=int, default=18080)
+    ap.add_argument("--zen-data-dir", type=Path, default=None,
+                    help="the editor's private Zen data dir (scripts/ue_zen.py; default <project>/DerivedDataCache/Zen)")
     ap.add_argument("--server", type=str, default=None, help="custom: gamedev-mcp-server path override")
     ap.add_argument("--server-version", type=str, default="latest", help="custom: release version or 'latest'")
     ap.add_argument("--record-out", type=Path, default=None,
@@ -631,7 +635,8 @@ def main() -> int:
             log(f"killed {n} pre-existing editor(s)")
             time.sleep(2)
     logpath = logdir / f"conn-smoke-{int(time.time())}.log"
-    cmd = [str(args.ue), str(project), "-nullrhi", "-nosplash", "-unattended", "-NoSound", f"-abslog={logpath}"]
+    cmd = [str(args.ue), str(project), "-nullrhi", "-nosplash", "-unattended", "-NoSound", f"-abslog={logpath}",
+           *ue_zen.editor_args(args.zen_data_dir or project.parent / "DerivedDataCache" / "Zen")]
     log(f"launching headless editor -> log: {logpath.name}")
     proc = subprocess.Popen(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
                             cwd=str(project.parent), env=editor_env)

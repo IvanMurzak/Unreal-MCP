@@ -356,8 +356,10 @@ def smoke(_args) -> None:
             raise StepError(f"chain: UNREAL_MCP_SERVER_PATH '{server}' is not an existing chain-built server")
         print(f"chain: smoke server UNREAL_MCP_SERVER_PATH={server}")
         print((Path(server).parent / "chain-identity.json").read_text(encoding="utf-8"))
+    from extension_suite import default_output
+    # The editor shares the suite's private Zen store on this runner (DEV-296, scripts/ue_zen.py).
     code = run([sys.executable, ROOT / "scripts/connection_smoke.py", "--mode", "custom", "--project", env("HOST_UPROJECT"),
-                "--ue", env("UE_EDITOR_CMD"), "--server-port", "18080", "--timeout", "240",
+                "--ue", env("UE_EDITOR_CMD"), "--server-port", "18080", "--timeout", "240", "--zen-data-dir", default_output() / "zen",
                 "--record-out", temp() / "chain-record/raw.json", "--battery", ROOT / "tests/chain-fixtures/battery.json"], cwd=ROOT)
     if code != 0:
         raise StepError(f"connection + tool smoke FAILED (exit {code})")

@@ -628,6 +628,21 @@ A local or agent UE build on that machine can still fail the same way (nothing
 retries it for you): wait and rerun it, and never kill a UBT, UAT or editor you did
 not start — it may be the CI job's.
 
+**Every editor the suite and the smoke launch gets a private Zen server** (DEV-296).
+An installed engine's DDC graph (`InstalledDerivedDataBackendGraph`) needs ZenLocal, the
+zenserver the editor auto-launches on the fixed port 8558. When an interactive editor in
+the user's session already runs one there, the CI editor in session 0 cannot use or stop
+it, its own zenserver cannot bind the port, and the editor dies at startup with
+`Unable to use default cache graph 'InstalledDerivedDataBackendGraph' because there are no
+writable nodes available` (the other way round, an interactive editor hangs on
+`Failed to terminate zenserver process with pid ...`). So `scripts/ue_zen.py` adds
+`-ZenDataPath=<dir>` and `-ini:Engine:[Zen.AutoLaunch]:DesiredPort=<port>` to the
+`extension_suite.py` and `connection_smoke.py` launches: the store is the checkout's own
+(`<suite output>/zen`, so its DDC stays warm between jobs; a local `connection_smoke.py`
+without `--zen-data-dir` uses `<project>/DerivedDataCache/Zen`), and the port is derived from
+that dir in 28558–28657 (the next free one if it is taken), never 8558. UE 5.5–5.8 read
+both the same way. A local run gets the same isolation.
+
 ### Never red-by-absence
 
 Both plugin jobs (`plugin` in `test_pull_request.yml`/`release.yml` and
