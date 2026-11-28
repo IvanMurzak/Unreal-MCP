@@ -313,12 +313,6 @@ def smoke_host(_args) -> None:
     add_job_env("SMOKE_LOGS", str(uproject.parent / "Saved/Logs"))
 
 
-def zen_data_dir() -> Path:
-    """The suite's private Zen store (extension_suite.py), shared with the smoke host on this runner (DEV-296)."""
-    from extension_suite import default_output
-    return default_output() / "zen"
-
-
 def build_host(_args) -> None:
     """Incremental host editor build with this checkout's plugin (and the host's game module) for this engine."""
     uproject = Path(env("HOST_UPROJECT"))
@@ -362,8 +356,10 @@ def smoke(_args) -> None:
             raise StepError(f"chain: UNREAL_MCP_SERVER_PATH '{server}' is not an existing chain-built server")
         print(f"chain: smoke server UNREAL_MCP_SERVER_PATH={server}")
         print((Path(server).parent / "chain-identity.json").read_text(encoding="utf-8"))
+    from extension_suite import default_output
+    # The editor shares the suite's private Zen store on this runner (DEV-296, scripts/ue_zen.py).
     code = run([sys.executable, ROOT / "scripts/connection_smoke.py", "--mode", "custom", "--project", env("HOST_UPROJECT"),
-                "--ue", env("UE_EDITOR_CMD"), "--server-port", "18080", "--timeout", "240", "--zen-data-dir", zen_data_dir(),
+                "--ue", env("UE_EDITOR_CMD"), "--server-port", "18080", "--timeout", "240", "--zen-data-dir", default_output() / "zen",
                 "--record-out", temp() / "chain-record/raw.json", "--battery", ROOT / "tests/chain-fixtures/battery.json"], cwd=ROOT)
     if code != 0:
         raise StepError(f"connection + tool smoke FAILED (exit {code})")
