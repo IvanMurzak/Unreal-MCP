@@ -25,7 +25,7 @@ import {
 } from '@baizor/gamedev-cli-core';
 import { discoverEngine } from './engine.js';
 import { awaitingInputMessage, publishedDialogs } from './editor-dialogs.js';
-import { editorsWritingProjectLog, findZenPortHolder, zenPortConflictOfProject, ZEN_CONFLICT_LEAD, type ZenConflictOptions, type ZenPortHolder } from './editor-zen.js';
+import { cachedZenHolder, editorsWritingProjectLog, zenPortConflictOfProject, ZEN_CONFLICT_LEAD, type ZenConflictOptions, type ZenPortHolder } from './editor-zen.js';
 import { editorLogPath } from './editor-modal.js';
 import { listProcesses, selectEditorProcesses, type RunningProcess } from './close.js';
 import { buildOpenEnv, maybeBuildBeforeOpen } from './open.js';
@@ -244,12 +244,7 @@ export function createUnrealSession(options: UnrealSessionOptions): EditorSessio
   let probes = 0;
   let zenReported = false;
   // The holder lookup spawns netstat/tasklist (lsof): once per port and pid, not on every probe.
-  const holders = new Map<string, ZenPortHolder | undefined>();
-  const holder = (port: number, pid: number | undefined): ZenPortHolder | undefined => {
-    const key = `${port}:${pid ?? ''}`;
-    if (!holders.has(key)) holders.set(key, (options.zenHolderImpl ?? findZenPortHolder)(port, pid));
-    return holders.get(key);
-  };
+  const holder = cachedZenHolder(options.zenHolderImpl);
   const probeReady = async (): Promise<string | undefined> => {
     probes += 1;
     const ready = await ((await probeLeased()) ?? probeLocal)();

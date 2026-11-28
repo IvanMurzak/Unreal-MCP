@@ -41,7 +41,10 @@ export const statusCommand = new Command('status')
         ui.label('running', report.editor.running ? `yes (pid ${report.editor.pids.join(', ')})` : 'no');
         if (dialogs.length > 0) for (const d of dialogs) ui.label('blocked by', `modal dialog ${describeDialog(d)} (id ${d.id})`);
         else if (modal !== undefined) ui.label('blocked by', `modal dialog "${modal}"`);
-        if (zen) ui.label('blocked by', `Zen port ${zen.port} held by ${zen.holder?.name ?? 'another zenserver'}${zen.holder?.pid ?? zen.pid ? ` (pid ${zen.holder?.pid ?? zen.pid})` : ''}`);
+        if (zen) {
+          const pid = zen.holder?.pid ?? zen.pid;
+          ui.label('blocked by', `Zen port ${zen.port} held by ${zen.holder?.name ?? 'another zenserver'}${pid !== undefined ? ` (pid ${pid})` : ''}`);
+        }
       }
       if (report.connection.url) {
         ui.heading('Connection:');

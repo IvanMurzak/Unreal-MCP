@@ -167,6 +167,18 @@ export function findZenPortHolder(port: number, pidHint: number | undefined, dep
   return result;
 }
 
+/** {@link findZenPortHolder} (it spawns netstat/tasklist or lsof) looked up once per port and pid. */
+export function cachedZenHolder(
+  lookup: (port: number, pidHint: number | undefined) => ZenPortHolder | undefined = findZenPortHolder,
+): (port: number, pidHint: number | undefined) => ZenPortHolder | undefined {
+  const holders = new Map<string, ZenPortHolder | undefined>();
+  return (port, pid) => {
+    const key = `${port}:${pid ?? ''}`;
+    if (!holders.has(key)) holders.set(key, lookup(port, pid));
+    return holders.get(key);
+  };
+}
+
 /** The pid listening on `port` in `netstat -ano` output (not http.sys, which listens for another process). */
 export function windowsListener(out: string | undefined, port: number): number | undefined {
   for (const line of out?.split(/\r?\n/) ?? []) {
