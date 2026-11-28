@@ -21,6 +21,7 @@ import type { DismissOutcome, DismissPlatform, UnrealStartupDialogKey } from '..
 import type { EnrollOptions, EnrollResult } from './enroll.js';
 import type { RunningProcess } from './close.js';
 import type { DialogFileIo, EditorDialog } from './editor-dialogs.js';
+import type { ZenPortConflict, ZenPortHolder } from './editor-zen.js';
 
 export type ResultKind = 'success' | 'failure';
 
@@ -697,6 +698,10 @@ export interface WaitForReadyOptions {
   /** Machine-store token-fallback injection (tests). See `MachineAuthOptions`. */
   machineAuth?: MachineAuthOptions;
   onProgress?: ProgressCallback;
+  /** Test seams for the Zen port check of the project's starting editor. */
+  listProcessesImpl?: () => RunningProcess[];
+  readLogTail?: (file: string) => string | undefined;
+  zenHolderImpl?: (port: number, pidHint: number | undefined) => ZenPortHolder | undefined;
 }
 
 export interface WaitForReadySuccess {
@@ -715,6 +720,8 @@ export interface WaitForReadyFailure {
   attempts: number;
   lastReason: string;
   error: Error;
+  /** The wait stopped early: the project's editor cannot start its Zen storage server (its log says so). */
+  zenPortConflict?: ZenPortConflict;
 }
 
 export type WaitForReadyResult = WaitForReadySuccess | WaitForReadyFailure;
@@ -739,6 +746,8 @@ export interface StatusOptions {
   listProcessesImpl?: () => RunningProcess[];
   readLogTail?: (file: string) => string | undefined;
   dialogIo?: DialogFileIo;
+  /** Who listens on the Zen port (default: `netstat`/`tasklist`, `lsof`). */
+  zenHolderImpl?: (port: number, pidHint: number | undefined) => ZenPortHolder | undefined;
 }
 
 export interface StatusReport {
@@ -769,6 +778,8 @@ export interface StatusReport {
     modalDialog?: string;
     /** The modal dialogs the editors show, with their buttons (`unreal-mcp-cli dialog`); absent when none. */
     dialogs?: EditorDialog[];
+    /** The editor cannot start its Zen storage server: another session's zenserver holds the port (editor log). */
+    zenPortConflict?: ZenPortConflict;
   };
 }
 

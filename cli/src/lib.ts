@@ -98,6 +98,17 @@ export type { ChecksumVerdict } from './lib/server-checksum.js';
 export { SERVER_VERSION } from './lib/server-version.js';
 export { login } from './lib/login.js';
 export { getStatus } from './lib/status.js';
+// The editor cannot start its Zen storage server because another session's zenserver holds the port (DEV-317).
+export {
+  zenPortConflictInLog,
+  zenPortConflictOfProject,
+  describeZenPortConflict,
+  findZenPortHolder,
+  editorsWritingProjectLog,
+  ZEN_CONFLICT_LEAD,
+  ZEN_DEFAULT_PORT,
+} from './lib/editor-zen.js';
+export type { ZenLogFinding, ZenPortHolder, ZenPortConflict, ZenConflictOptions, ZenHolderDeps } from './lib/editor-zen.js';
 export { waitForReady } from './lib/wait-for-ready.js';
 export { bootstrapLocal, planBuildSteps, ridForPlatform } from './lib/bootstrap-local.js';
 export { update, updateProject, findUnrealProjectRoot, readPluginVersion } from './lib/update.js';

@@ -7,6 +7,9 @@ import { resolveConnection } from '../utils/config.js';
 import { probePing } from '../utils/probe.js';
 import { asError } from '../utils/error.js';
 import { emitProgress } from './progress.js';
+import { listProcesses } from './close.js';
+import { cachedZenHolder, editorsWritingProjectLog, zenPortConflictOfProject } from './editor-zen.js';
+import { readUProject } from '../utils/project.js';
 import type { WaitForReadyOptions, WaitForReadyResult } from './types.js';
 
 const DEFAULT_TIMEOUT_MS = 120_000;
@@ -38,6 +41,23 @@ export async function waitForReady(opts: WaitForReadyOptions = {}): Promise<Wait
     return { kind: 'failure', success: false, url, elapsedMs: 0, attempts: 0, lastReason: error.message, error };
   }
 
+  // A project's editor that cannot start its Zen server never answers: say why instead of waiting out the timeout.
+  const project = opts.projectDir ? readUProject(opts.projectDir) : null;
+  // The process list (a PowerShell spawn on Windows) is read only when the log shows a conflict, at most every 10 s.
+  let listed: { at: number; editors: ReturnType<typeof editorsWritingProjectLog> } | undefined;
+  const listEditors = (p: NonNullable<typeof project>) => {
+    if (listed === undefined || now() - listed.at >= 10_000) {
+      listed = { at: now(), editors: editorsWritingProjectLog((opts.listProcessesImpl ?? listProcesses)(), p) };
+    }
+    return listed.editors;
+  };
+  const holder = cachedZenHolder(opts.zenHolderImpl);
+  const zenConflict = () =>
+    project ? zenPortConflictOfProject(project, { readTail: opts.readLogTail, holder, listEditors: () => listEditors(project) }) : undefined;
+  // An editor launched just before the wait still shows the previous run's log until it opens its own: a conflict
+  // counts once two probes in a row (one interval apart) read it.
+  let zenSeen = false;
+
   const start = now();
   const deadline = start + timeoutMs;
   let attempts = 0;
@@ -54,6 +74,13 @@ export async function waitForReady(opts: WaitForReadyOptions = {}): Promise<Wait
       return { kind: 'success', success: true, url, elapsedMs, attempts };
     }
     lastReason = probe.reason;
+    const zenPortConflict = zenConflict();
+    const zenConfirmed = zenPortConflict !== undefined && zenSeen;
+    zenSeen = zenPortConflict !== undefined;
+    if (zenPortConflict && zenConfirmed) {
+      const elapsedMs = now() - start;
+      return { kind: 'failure', success: false, url, elapsedMs, attempts, lastReason: zenPortConflict.message, error: new Error(zenPortConflict.message), zenPortConflict };
+    }
     emitProgress(opts.onProgress, { phase: 'info', message: `Not ready (${probe.reason}) — retrying` });
 
     const remaining = deadline - now();

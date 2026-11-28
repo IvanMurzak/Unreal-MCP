@@ -30,6 +30,8 @@ export interface RunToolSessionOptions extends RunToolOptions {
   engineRoot?: string;
   build?: boolean;
   onStatus?: (message: string) => void;
+  /** A started editor will not become ready for a reason the user must act on (a Zen port conflict). */
+  onWarning?: (message: string) => void;
   /** Test seam: session hooks. */
   sessionOptions?: Partial<UnrealSessionOptions>;
   /** Test seam: the machine's ai-game.dev credential store state (default: cli-core MachineCredentialStore.readState). */
@@ -76,7 +78,7 @@ function isCloudEndpoint(endpoint: string): boolean {
 }
 
 export async function runToolWithSession(options: RunToolSessionOptions): Promise<RunToolSessionResult> {
-  const { invoke, start, once, nullrhi, readyTimeoutMs, idleSeconds, engineRoot, build, onStatus, sessionOptions, credentialState, ...call } = options;
+  const { invoke, start, once, nullrhi, readyTimeoutMs, idleSeconds, engineRoot, build, onStatus, onWarning, sessionOptions, credentialState, ...call } = options;
   // An explicit remote --url is not ours to start: only a project's local server can be served by a started editor.
   const canStart = start !== false && (call.url === undefined || isAbsoluteLoopbackHost(call.url));
 
@@ -116,6 +118,7 @@ export async function runToolWithSession(options: RunToolSessionOptions): Promis
       build,
       nullrhi,
       onStatus,
+      onWarning,
       ...sessionOptions,
     });
   } catch (err) {

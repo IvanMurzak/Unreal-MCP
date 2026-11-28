@@ -25,6 +25,8 @@ import {
 } from '@baizor/gamedev-cli-core';
 import { discoverEngine } from './engine.js';
 import { awaitingInputMessage, publishedDialogs } from './editor-dialogs.js';
+import { cachedZenHolder, editorsWritingProjectLog, zenPortConflictOfProject, ZEN_CONFLICT_LEAD, type ZenConflictOptions, type ZenPortHolder } from './editor-zen.js';
+import { editorLogPath } from './editor-modal.js';
 import { listProcesses, selectEditorProcesses, type RunningProcess } from './close.js';
 import { buildOpenEnv, maybeBuildBeforeOpen } from './open.js';
 import { runSystemTool } from './run-tool.js';
@@ -135,6 +137,8 @@ export interface UnrealSessionOptions {
   nullrhi?: boolean;
   noCache?: boolean;
   onStatus?: (message: string) => void;
+  /** A reason the editor will not become ready that the user must act on (a Zen port conflict); default {@link onStatus}. */
+  onWarning?: (message: string) => void;
   // --- Test seams (defaults wire to the real system) ---
   probeReady?: () => Promise<string | undefined>;
   /** HTTP for the default readiness probe. */
@@ -145,6 +149,8 @@ export interface UnrealSessionOptions {
   processOps?: Partial<SessionProcessOps>;
   listProcessesImpl?: () => RunningProcess[];
   invokeSystemTool?: (options: RunToolOptions) => Promise<RunToolResult>;
+  /** Who listens on the Zen port (default: `netstat`/`tasklist`, `lsof`). */
+  zenHolderImpl?: (port: number, pidHint: number | undefined) => ZenPortHolder | undefined;
 }
 
 /** Whether a direct tool response reports success (`{ status: "success" | "error", ... }`). */
@@ -232,11 +238,28 @@ export function createUnrealSession(options: UnrealSessionOptions): EditorSessio
   // An editor held by a modal dialog never answers (its readiness ping ends with the dialog's title). When the first
   // probe (before any wait or launch) finds a published dialog, fail at once so the caller reports it (AWAITING_INPUT).
   // A dialog that appears later, while waiting, is not caught here: cli-core's wait ignores a probe's error.
+  // An editor that cannot start its Zen storage server (another session's zenserver holds the port) never answers
+  // either: the first probe fails at once with the reason (the failure says it); while waiting (cli-core ignores the
+  // error, and the editor may still recover once the port is free), the reason is a warning, once.
+  let probes = 0;
+  let zenReported = false;
+  // The holder lookup spawns netstat/tasklist (lsof): once per port and pid, not on every probe.
+  const holder = cachedZenHolder(options.zenHolderImpl);
   const probeReady = async (): Promise<string | undefined> => {
+    probes += 1;
     const ready = await ((await probeLeased()) ?? probeLocal)();
     if (ready !== undefined) return ready;
     const dialogs = publishedDialogs(projectRoot, { listProcessesImpl: listEditors });
     if (dialogs.length > 0) throw new EditorSessionError('not-ready', awaitingInputMessage(dialogs));
+    const project = readUProject(projectRoot);
+    const zen = project ? zenPortConflictOfProject(project, { holder, listEditors: () => editorsWritingProjectLog(listEditors(), project) }) : undefined;
+    if (zen) {
+      if (probes > 1 && !zenReported) {
+        (options.onWarning ?? options.onStatus)?.(zen.message);
+        zenReported = true;
+      }
+      throw new EditorSessionError('not-ready', zen.message);
+    }
     return undefined;
   };
   const readyTimeoutMs = options.readyTimeoutMs ?? UNREAL_SESSION_READY_TIMEOUT_MS;
@@ -342,16 +365,21 @@ const FOREIGN_NOT_READY_HINT =
  * The message for a session that could not provide a ready editor: cli-core's message plus the local URL that was
  * probed, and for an editor the user opened that never answered, the Unreal Cloud-mode hint.
  */
-export function sessionFailureMessage(err: unknown, url: string, projectDir?: string): string {
+export function sessionFailureMessage(err: unknown, url: string, projectDir?: string, zenOptions?: ZenConflictOptions): string {
   const { message } = asError(err);
   if (!(err instanceof EditorSessionError)) return message;
   const foreign = err.reason === 'not-ready' && err.source === 'foreign';
   // An editor that died or never answered says why in its log: name it (a started editor writes the project log).
   const project = projectDir ? readUProject(projectDir) : null;
-  const log = project && (err.reason === 'exited' || err.reason === 'not-ready' || err.reason === 'launch-failed')
-    ? `. Editor log: ${path.join(project.projectDir, 'Saved', 'Logs', `${project.projectName}.log`)}`
-    : '';
-  return `${message} (local MCP server: ${url})${foreign ? `. ${FOREIGN_NOT_READY_HINT}` : ''}${log}`;
+  const logged = project && (err.reason === 'exited' || err.reason === 'not-ready' || err.reason === 'launch-failed');
+  const log = logged ? `. Editor log: ${editorLogPath(project)}` : '';
+  // The editor that exited or never answered may have stopped on its Zen server: say so (unless the message already
+  // does). An editor that never launched wrote no log: the one there is an older run's.
+  const zen = logged && err.reason !== 'launch-failed' && !message.includes(ZEN_CONFLICT_LEAD)
+    ? zenPortConflictOfProject(project, zenOptions)
+    : undefined;
+  const zenHint = zen ? `. ${zen.message}` : '';
+  return `${message} (local MCP server: ${url})${foreign ? `. ${FOREIGN_NOT_READY_HINT}` : ''}${zenHint}${log}`;
 }
 
 async function withSession<T>(

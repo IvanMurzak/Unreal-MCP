@@ -138,6 +138,7 @@ export async function callToolFromCli(
       out.progress(message);
       if (spinner) spinner.text = message;
     },
+    onWarning: (message) => out.warn(message),
   });
   spinner?.stop();
   const ok = reportToolOutcome(spec.errorNoun, toolName, outcome, out, {

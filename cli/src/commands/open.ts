@@ -140,6 +140,7 @@ async function openSession(pathArg: string | undefined, opts: Record<string, unk
       ui.verbose(message);
       spinner.text = message;
     },
+    onWarning: (message) => ui.warn(message),
   });
   if (result.kind === 'failure') {
     spinner.error(result.message);
