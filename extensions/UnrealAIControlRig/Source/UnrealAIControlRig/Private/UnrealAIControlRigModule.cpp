@@ -274,14 +274,16 @@ controlRig | call AddToAnimBlueprint("<abp>", "/Game/Rigs/CR_Feet")
   iterations: with the default 20 the walking feet miss their goals by up to 3 cm, with 80 by 0.5 cm.
 - A body that twists on every turn with the rig's `Alpha` at 0 too is the Anim Blueprint: the UE 5.7 Third Person template's
   `ABP_Unarmed` feeds its locomotion blend space `Direction` = Calculate Direction clamped to -45..45 while the character orients its
-  rotation to movement, so every turn plays the strafe diagonals (hips up to 54 degrees peak to peak on left-right reversals). On a
-  character that orients to movement make that input 0 (the Select's Option 1; Option 0, the raw direction, is the strafing case):
+  rotation to movement, so every turn plays the strafe diagonals (hip yaw 54 degrees peak to peak on left-right reversals,
+  27 with the input at 0). On a character that orients to movement make it 0: the Select's Option 1 (Option 0, the raw direction, is the
+  strafing case). Each line must match one node (the template has one; check an edited Anim Blueprint first):
 
 ```
 unreal.asset("<abp>") | get EventGraph | get Nodes | where Title == "Clamp (Float)" | call Destroy()
 unreal.asset("<abp>") | get EventGraph | get Nodes | where Title == "Select" | call SetPinDefault("Option 1", "0.0")
 unreal.asset("<abp>") | call Compile()
 ```
+
 - Not `TwoBoneIKSimplePerItem` with its defaults: the feet land, but the legs turn about 170 degrees around themselves, which
   foot heights do not show. Check a solved leg against the animation: `get_socket_transform` of `thigh_l`, `calf_l` with the rig's
   solver on and off; a screenshot shows it too.
