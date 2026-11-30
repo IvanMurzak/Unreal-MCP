@@ -163,7 +163,7 @@ unreal-mcp-cli install-extension com.ivanmurzak.unreal-ai-gas "<UEProject>"
 
 <div dir="rtl">
 
-تحتاج الامتدادات إلى Unreal Engine 5.7+ (Mesh Terrain, Mesh Terrain Water 5.8+)، وUnreal MCP 0.26.0+ (ControlRig 0.28.0+، EnhancedInput 0.29.0+، MeshTerrain, MeshTerrainWater 0.31.3+) في المشروع نفسه، وأدوات بناء C++: تُنشر الإصدارات كمصدر وتُجمَّع لمشروعك (عند فتح المحرر التالي، أو فورًا مع `--build`). معرّف التثبيت هو `com.ivanmurzak.unreal-ai-<id>` حيث يأتي `<id>` من الجدول أدناه. خيارات التثبيت (`--version`، `--build`، و`--source` دون اتصال): [تثبيت امتداد في مشروع](EXTENSIONS.md#installing-an-extension-into-a-project).
+تحتاج الامتدادات إلى Unreal Engine 5.7+ (Mesh Terrain, Mesh Terrain Water 5.8+)، وUnreal MCP 0.26.0+ (ControlRig، Landscape، MeshTerrain، MeshTerrainWater 0.34.0+، EnhancedInput 0.29.0+) في المشروع نفسه، وأدوات بناء C++: تُنشر الإصدارات كمصدر وتُجمَّع لمشروعك (عند فتح المحرر التالي، أو فورًا مع `--build`). معرّف التثبيت هو `com.ivanmurzak.unreal-ai-<id>` حيث يأتي `<id>` من الجدول أدناه. خيارات التثبيت (`--version`، `--build`، و`--source` دون اتصال): [تثبيت امتداد في مشروع](EXTENSIONS.md#installing-an-extension-into-a-project).
 
 | الامتداد (المعرّف) | الوصف |
 | --- | --- |

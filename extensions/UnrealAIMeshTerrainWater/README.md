@@ -16,7 +16,7 @@ between engine versions; so does this extension.
 - Unreal Engine 5.8 or later. MeshPartitionWater does not exist before 5.8: on UE 5.5 - 5.7 `unreal-mcp-cli
   install-extension` and the editor's Extensions panel refuse it (`extension.json` `minEngineVersion`), and the shared
   extension suite skips it.
-- Unreal MCP 0.31.3 or later, installed in the same project.
+- Unreal MCP 0.34.0 or later, installed in the same project.
 - Engine plugins: `MeshPartitionWater`, `Water` and `MeshPartition` (the installer enables them;
   `meshTerrainWater | call EnableMeshTerrainWater()` keeps them in the project file). A Mesh Terrain to put the water on
   (Mesh Terrain Mode, or the Mesh Terrain extension's `meshTerrainCreate | call Create(...)`).

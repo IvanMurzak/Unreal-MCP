@@ -5,7 +5,7 @@
   "pluginName": "UnrealAIMeshTerrain",
   "repo": "IvanMurzak/Unreal-MCP",
   "version": "0.1.1",
-  "minCoreVersion": "0.31.3",
+  "minCoreVersion": "0.34.0",
   "minEngineVersion": "5.8",
   "experimental": true,
   "enginePlugins": [
