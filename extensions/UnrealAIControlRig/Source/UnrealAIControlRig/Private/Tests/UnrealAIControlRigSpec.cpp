@@ -29,6 +29,7 @@
 #include "ControlRigBlueprintLegacy.h"
 #include "Kismet2/BlueprintEditorUtils.h"
 #include "Rigs/RigHierarchy.h"
+#include "RigVMModel/RigVMController.h"
 #include "RigVMModel/RigVMGraph.h"
 #include "RigVMModel/RigVMPin.h"
 #include "RigVMModel/Nodes/RigVMUnitNode.h"
@@ -484,7 +485,9 @@ void FUnrealAIControlRigSpec::Define()
 			if (TestTrue(TEXT("execute pins"), Start && SecondNode))
 			{
 				const FString AimExecute = UnrealAIControlRigGraph::ExecuteInput(Aim)->GetPinPath();
-				TestTrue(TEXT("execute link replaced"), Connect(Start->GetPinPath(), UnrealAIControlRigGraph::ExecuteInput(SecondNode)->GetPinPath(), Out));
+				const FString SecondExecute = UnrealAIControlRigGraph::ExecuteInput(SecondNode)->GetPinPath();
+				Rig->GetController()->BreakAllLinks(SecondExecute, /*bAsInput*/ true); // out of the chain: the engine refuses a link to a node later in it
+				TestTrue(TEXT("execute link replaced"), Connect(Start->GetPinPath(), SecondExecute, Out));
 				Says(TEXT("execute link replaced"), Out, FString::Printf(TEXT("Connect(rig, '%s', '%s')"), *Start->GetPinPath(), *AimExecute));
 			}
 			TestTrue(TEXT("rig deleted"), Run(SpecCall(TEXT("editor"), TEXT("DeleteAsset"), { SpecLit(Path), TEXT(R"({"lit":true})") })));
