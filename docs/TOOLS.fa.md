@@ -67,7 +67,7 @@
 | --- | --- |
 | `console-run-command` | اجرای یک دستور کنسول / CVar |
 
-لاگ‌ها، وضعیت PIE و انتخاب از طریق RQL در دسترس‌اند: `console | where Verbosity == "Error"`، `editor | set IsPlaying = true`، `editor | set Selection = [...]`. تست بازی، بازی را درون همان فراخوانی شبیه‌سازی می‌کند (قطعی و مستقل از tick شدن ویرایشگر بین فراخوانی‌ها): `editor | call StartPlay()`، `editor | call AdvancePlay(1.5, 0, "W, LeftShift")` (کلیدها را 1.5 ثانیه نگه می‌دارد و موقعیت و سرعت pawn، میزان جابه‌جایی آن در این فراخوانی، حالت حرکت و mapping context های اعمال‌شده را برمی‌گرداند)، `editor | call StopPlay()`؛ افزونه Enhanced Input هم `enhancedInput | call InjectInput(action, value, seconds)` را اضافه می‌کند ([docs/rql.md](rql.md#play-testing)).
+لاگ‌ها، وضعیت PIE و انتخاب از طریق RQL در دسترس‌اند: `console | where Verbosity == "Error"`، `editor | set IsPlaying = true`، `editor | set Selection = [...]`. تست بازی، بازی را درون همان فراخوانی شبیه‌سازی می‌کند (قطعی و مستقل از tick شدن ویرایشگر بین فراخوانی‌ها): `editor | call StartPlay()`، `editor | call AdvancePlay(1.5, 0, "W, LeftShift")` (کلیدها را 1.5 ثانیه نگه می‌دارد و موقعیت و سرعت pawn، میزان جابه‌جایی آن در این فراخوانی، حالت حرکت و mapping context های اعمال‌شده را برمی‌گرداند؛ آرگومان چهارم نمای بازی را هر چند فریم یک بار ذخیره می‌کند)، `editor | call StopPlay()`؛ افزونه Enhanced Input هم `enhancedInput | call InjectInput(action, value, seconds)` را اضافه می‌کند ([docs/rql.md](rql.md#play-testing)).
 
 </details>
 

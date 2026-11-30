@@ -3,9 +3,13 @@
 
 #include "UnrealMcpRqlPlay.h"
 
+#include "Async/Async.h"
+#include "ContentStreaming.h"
 #include "Editor.h"
 #include "Editor/EditorEngine.h"
 #include "Engine/Blueprint.h"
+#include "Engine/Engine.h"
+#include "Engine/GameViewportClient.h"
 #include "Engine/World.h"
 #include "GameFramework/Character.h"
 #include "GameFramework/CharacterMovementComponent.h"
@@ -14,18 +18,26 @@
 #include "GameFramework/PlayerInput.h"
 #include "GenericPlatform/GenericPlatformInputDeviceMapper.h"
 #include "HAL/PlatformTime.h"
+#include "ImageUtils.h"
 #include "InputCoreTypes.h"
 #include "Misc/EngineVersionComparison.h"
 #if !UE_VERSION_OLDER_THAN(5, 6, 0)
 #include "InputKeyEventArgs.h"
 #endif
 #include "CoreGlobals.h"
+#include "Misc/App.h"
+#include "Misc/DateTime.h"
+#include "Misc/FileHelper.h"
 #include "Misc/ITransaction.h"
 #include "Misc/OutputDevice.h"
 #include "Misc/OutputDeviceRedirector.h"
 #include "Misc/PackageName.h"
+#include "Misc/Paths.h"
+#include "Modules/ModuleManager.h"
 #include "PlayInEditorDataTypes.h"
+#include "RHIGlobals.h"
 #include "Tickable.h"
+#include "UnrealClient.h"
 #include "UObject/UnrealType.h"
 #include "UObject/UObjectIterator.h"
 
@@ -97,6 +109,196 @@ namespace UnrealMcpRqlPlayLocal
 		}
 		return Names;
 	}
+
+	/**
+	 * Whether a mouse event the game viewport got from the hardware is kept from the game: a debug-paused world consumes no
+	 * input until its next frame, so it would all land at once in the next AdvancePlay. The release of a button the game saw
+	 * pressed before the pause still arrives, or the button would stay down.
+	 */
+	bool DropsMouseInput(const UGameViewportClient& Client, const FInputKeyEventArgs& Args)
+	{
+		const UWorld* World = Client.GetWorld();
+		if (!World || !World->bDebugPauseExecution || !Args.Key.IsMouseButton()) // the mouse axes and the wheel count too
+			return false;
+		const APlayerController* Controller = World->GetFirstPlayerController();
+		return Args.Event != IE_Released || !Controller || !Controller->PlayerInput || !Controller->PlayerInput->IsPressed(Args.Key);
+	}
+
+	/**
+	 * From now on keep the hardware mouse from this session's game while it is paused (DropsMouseInput); resumed, it gets the
+	 * mouse again. Input the play operations send goes straight to the player controller and is not affected. The handlers
+	 * live as long as the session's viewport clients; one the game had bound is chained, one it bound since is wrapped anew.
+	 */
+	void IgnoreMouseWhilePaused()
+	{
+		static TSet<FDelegateHandle> Bound;
+		for (const FWorldContext& Context : GEngine->GetWorldContexts())
+		{
+			UGameViewportClient* Client = Context.WorldType == EWorldType::PIE ? Context.GameViewport.Get() : nullptr;
+			if (!Client)
+				continue;
+			FOverrideInputKeyHandler& OnKey = Client->OnOverrideInputKey();
+			if (!Bound.Contains(OnKey.GetHandle()))
+			{
+				OnKey = FOverrideInputKeyHandler::CreateWeakLambda(Client, [Client, Next = OnKey](FInputKeyEventArgs& Args)
+				{
+					return DropsMouseInput(*Client, Args) || (Next.IsBound() && Next.Execute(Args));
+				});
+				Bound.Add(OnKey.GetHandle());
+			}
+			FOverrideInputAxisHandler& OnAxis = Client->OnOverrideInputAxis();
+			if (!Bound.Contains(OnAxis.GetHandle()))
+			{
+				OnAxis = FOverrideInputAxisHandler::CreateWeakLambda(Client, [Client, Next = OnAxis](FInputKeyEventArgs& Args, float& Delta, float& DeltaTime, int32& NumSamples)
+				{
+					return DropsMouseInput(*Client, Args) || (Next.IsBound() && Next.Execute(Args, Delta, DeltaTime, NumSamples));
+				});
+				Bound.Add(OnAxis.GetHandle());
+			}
+		}
+	}
+
+	/**
+	 * AdvancePlay's SaveEvery: draws the game view after every frame of the call, as the running game does (so temporal
+	 * anti-aliasing, motion blur and exposure see every frame), and saves each Every-th one as a PNG in a new folder.
+	 */
+	class FPlayFrameSaver
+	{
+	public:
+		/** @p TotalFrames: how many frames the call will run. False + the reason when it cannot save @p InEvery of them. */
+		bool Begin(int32 InEvery, int32 TotalFrames, FString& OutError)
+		{
+			if (InEvery < 0)
+				OutError = TEXT("SaveEvery cannot be negative");
+			else if (InEvery > TotalFrames)
+				OutError = FString::Printf(TEXT("SaveEvery is %d but the call runs %d frame(s): no frame would be saved"), InEvery, TotalFrames);
+			else if (InEvery > 0 && TotalFrames / InEvery > MaxFiles)
+				OutError = FString::Printf(TEXT("%d images is too many for one call (at most %d): save fewer frames or advance in several calls"), TotalFrames / InEvery, MaxFiles);
+			else if (InEvery > 0 && (!FApp::CanEverRender() || GUsingNullRHI))
+				OutError = TEXT("SaveEvery needs an editor that renders: this one runs with the null RHI (-nullrhi); restart it windowed or with -RenderOffscreen");
+			else if (InEvery > 0 && PlayWorld() && !GameViewport(PlayWorld()))
+				OutError = TEXT("SaveEvery needs a game viewport, and the session has none (Simulate In Editor)");
+			else
+			{
+				Every = InEvery;
+				return true;
+			}
+			return false;
+		}
+
+		bool IsActive() const { return Every > 0; }
+
+		/** After a frame's tick, in the play world's context and before it is paused again (a paused view is drawn differently). */
+		bool AfterTick(UWorld* World, float Delta, FString& OutError)
+		{
+			FViewport* Viewport = GameViewport(World);
+			if (!Viewport)
+			{
+				OutError = TEXT("the session has no game viewport any more");
+				return false;
+			}
+			World->SendAllEndOfFrameUpdates();
+			Viewport->Draw();
+			// Texture streaming, which the editor runs once a frame: the drawn view asked for its mips.
+			IStreamingManager::Get().Tick(Delta);
+			return ++Frame % Every != 0 || Save(Viewport, OutError);
+		}
+
+		/** Wait for the files; what was saved ("" for nothing), or false + the file that could not be written. */
+		bool Finish(FString& OutSaved, FString& OutError)
+		{
+			while (Writes.Num() > 0)
+				WaitForOldest();
+			if (Saved > 0)
+				OutSaved = FString::Printf(TEXT("Saved %d game view image(s), one per %d frame(s), %dx%d: %s%s"), Saved, Every, Size.X, Size.Y, *File(Every),
+					Saved > 1 ? *FString::Printf(TEXT(" .. %s"), *FPaths::GetCleanFilename(File(Saved * Every))) : TEXT(""));
+			if (FailedFile.IsEmpty())
+				return true;
+			OutError = FString::Printf(TEXT("could not write %s (is the disk full?)"), *FailedFile);
+			return false;
+		}
+
+	private:
+		/** At most this many images per call: 10 s at every frame. */
+		static constexpr int32 MaxFiles = 600;
+		/** The longest side of a saved image, as the screenshot tools cap theirs. */
+		static constexpr int32 MaxSide = 2048;
+		/** Images being encoded at once: bounds the memory they hold. */
+		static constexpr int32 MaxPending = 16;
+
+		struct FWrite
+		{
+			FString File;
+			TFuture<bool> Done;
+		};
+
+		static FViewport* GameViewport(const UWorld* World)
+		{
+			const UGameViewportClient* Client = World->GetGameViewport();
+			return Client ? Client->Viewport : nullptr;
+		}
+
+		FString File(int32 FrameNumber) const { return Folder / FString::Printf(TEXT("frame_%04d.png"), FrameNumber); }
+
+		bool Save(FViewport* Viewport, FString& OutError)
+		{
+			FIntPoint Source = Viewport->GetSizeXY();
+			TArray<FColor> Pixels;
+			if (Source.X <= 0 || Source.Y <= 0 || !Viewport->ReadPixels(Pixels, FReadSurfaceDataFlags(), FIntRect(FIntPoint::ZeroValue, Source)))
+			{
+				OutError = TEXT("the game view could not be read");
+				return false;
+			}
+			if (Folder.IsEmpty())
+			{
+				Folder = FPaths::ConvertRelativePathToFull(FPaths::ProjectSavedDir() / TEXT("UnrealMCP/PlayFrames") / FDateTime::Now().ToString(TEXT("%Y%m%d-%H%M%S-%s")));
+				// The encoder's module, which must not be loaded first on a worker thread.
+				FModuleManager::Get().LoadModule(TEXT("ImageWrapper"));
+			}
+			const double Scale = FMath::Min(1.0, static_cast<double>(MaxSide) / Source.GetMax());
+			Size = FIntPoint(FMath::Max(1, FMath::RoundToInt(Source.X * Scale)), FMath::Max(1, FMath::RoundToInt(Source.Y * Scale)));
+			while (Writes.Num() >= MaxPending)
+				WaitForOldest();
+			FWrite& Write = Writes.AddDefaulted_GetRef();
+			Write.File = File(Frame);
+			Write.Done = Async(EAsyncExecution::ThreadPool, [Pixels = MoveTemp(Pixels), Source, Target = Size, Path = Write.File]() mutable
+			{
+				for (FColor& Pixel : Pixels)
+					Pixel.A = 255;
+				if (Target != Source)
+				{
+					TArray<FColor> Resized;
+					Resized.SetNumUninitialized(Target.X * Target.Y);
+					FImageUtils::ImageResize(Source.X, Source.Y, Pixels, Target.X, Target.Y, Resized, /*bResizeSRGBinLinearSpace*/ false);
+					Pixels = MoveTemp(Resized);
+				}
+				TArray64<uint8> Png;
+				FImageUtils::PNGCompressImageArray(Target.X, Target.Y, TArrayView64<const FColor>(Pixels.GetData(), Pixels.Num()), Png);
+				return Png.Num() > 0 && FFileHelper::SaveArrayToFile(Png, *Path);
+			});
+			return true;
+		}
+
+		void WaitForOldest()
+		{
+			if (Writes[0].Done.Get())
+				++Saved;
+			else if (FailedFile.IsEmpty())
+				FailedFile = Writes[0].File;
+			Writes.RemoveAt(0);
+		}
+
+		int32 Every = 0;
+		int32 Frame = 0;
+		int32 Saved = 0;
+		FIntPoint Size = FIntPoint::ZeroValue;
+		FString Folder;
+		FString FailedFile;
+		TArray<FWrite> Writes;
+	};
+
+	/** UnrealMcpRql::AdvancePlay, drawing and saving the game view with @p Saver (null: no frame is drawn). */
+	bool AdvanceFrames(int32 Frames, TFunctionRef<void(APlayerController*, int32)> BeforeFrame, FPlayFrameSaver* Saver, int32& OutAdvanced, FString& OutError);
 }
 
 UWorld* UnrealMcpRql::PlayWorld()
@@ -164,8 +366,15 @@ bool UnrealMcpRql::StartPlay(bool bPaused, FString& OutError, TArray<FString>* O
 					*Blueprint, *FPackageName::ObjectPathToPackageName(Blueprint)));
 		}
 	}
-	GEditor->SetPIEWorldsPaused(bPaused);
+	PausePlay(bPaused);
 	return true;
+}
+
+void UnrealMcpRql::PausePlay(bool bPaused)
+{
+	GEditor->SetPIEWorldsPaused(bPaused);
+	if (bPaused)
+		UnrealMcpRqlPlayLocal::IgnoreMouseWhilePaused();
 }
 
 bool UnrealMcpRql::StopPlay(FString& OutError)
@@ -200,6 +409,13 @@ int32 UnrealMcpRql::PlayFrameCount(double Seconds, int32 Frames, FString& OutErr
 
 bool UnrealMcpRql::AdvancePlay(int32 Frames, TFunctionRef<void(APlayerController*, int32)> BeforeFrame, int32& OutAdvanced, FString& OutError)
 {
+	return UnrealMcpRqlPlayLocal::AdvanceFrames(Frames, BeforeFrame, /*Saver*/ nullptr, OutAdvanced, OutError);
+}
+
+bool UnrealMcpRqlPlayLocal::AdvanceFrames(int32 Frames, TFunctionRef<void(APlayerController*, int32)> BeforeFrame, FPlayFrameSaver* Saver,
+	int32& OutAdvanced, FString& OutError)
+{
+	using namespace UnrealMcpRql;
 	OutAdvanced = 0;
 	UWorld* World = PlayWorld();
 	if (!World)
@@ -213,7 +429,7 @@ bool UnrealMcpRql::AdvancePlay(int32 Frames, TFunctionRef<void(APlayerController
 	TWeakObjectPtr<UWorld> WeakWorld(World);
 	const bool bWasPaused = World->bDebugPauseExecution;
 	const float Delta = 1.f / PlayFrameRate;
-	const double Deadline = FPlatformTime::Seconds() + UnrealMcpRqlPlayLocal::MaxAdvanceWallSeconds;
+	const double Deadline = FPlatformTime::Seconds() + MaxAdvanceWallSeconds;
 	bool bOk = true;
 	for (int32 Frame = 0; Frame < Frames; ++Frame)
 	{
@@ -226,7 +442,7 @@ bool UnrealMcpRql::AdvancePlay(int32 Frames, TFunctionRef<void(APlayerController
 		if (FPlatformTime::Seconds() > Deadline)
 		{
 			OutError = FString::Printf(TEXT("stopped after %d of %d frame(s): the simulation took longer than %.0f s; advance fewer frames per call"),
-				OutAdvanced, Frames, UnrealMcpRqlPlayLocal::MaxAdvanceWallSeconds);
+				OutAdvanced, Frames, MaxAdvanceWallSeconds);
 			bOk = false;
 			break;
 		}
@@ -241,6 +457,7 @@ bool UnrealMcpRql::AdvancePlay(int32 Frames, TFunctionRef<void(APlayerController
 		World->Tick(LEVELTICK_All, Delta);
 		// Paused during the frame (a Blueprint breakpoint, the pause command): it stays paused and the call stops there.
 		const bool bPausedByGame = WeakWorld.IsValid() && World->bDebugPauseExecution;
+		const bool bSaved = !Saver || !WeakWorld.IsValid() || PlayWorld() != World || Saver->AfterTick(World, Delta, OutError);
 		if (WeakWorld.IsValid() && !bPausedByGame)
 			World->bDebugPauseExecution = bWasPaused;
 		RestoreEditorWorld(EditorGWorld);
@@ -254,7 +471,15 @@ bool UnrealMcpRql::AdvancePlay(int32 Frames, TFunctionRef<void(APlayerController
 			bOk = false;
 			break;
 		}
+		if (!bSaved)
+		{
+			bOk = false;
+			break;
+		}
 	}
+	// Also a session the user paused, or one whose game has bound its own input handler meanwhile.
+	if (bWasPaused)
+		IgnoreMouseWhilePaused();
 	return bOk;
 }
 
@@ -466,15 +691,16 @@ namespace UnrealMcpRqlPlayLocal
 
 	/**
 	 * AdvancePlayWithKeys with its keys parsed and its frames counted. @p OutFarthest gets how far the pawn got from where it
-	 * started while the keys were held: a jump that lands inside the call moved, though it ends where it began.
+	 * started while the keys were held: a jump that lands inside the call moved, though it ends where it began. @p Saver
+	 * saves the game view (null: no frame is drawn).
 	 */
 	bool AdvanceHoldingKeys(const TArray<FHeldKey>& Held, int32 Count, int32& OutAdvanced, FString& OutError, TArray<FString>* OutNotes,
-		double* OutFarthest = nullptr)
+		double* OutFarthest = nullptr, FPlayFrameSaver* Saver = nullptr)
 	{
 		using namespace UnrealMcpRql;
 		OutAdvanced = 0;
 		if (Held.Num() == 0)
-			return AdvancePlay(Count, [](APlayerController*, int32) {}, OutAdvanced, OutError);
+			return AdvanceFrames(Count, [](APlayerController*, int32) {}, Saver, OutAdvanced, OutError);
 		if (!RequirePlayController(OutError))
 			return false;
 		// Pressed on the first frame and held (buttons stay down until released; axes are fed every frame), released on one
@@ -482,7 +708,7 @@ namespace UnrealMcpRqlPlayLocal
 		// mid-call (the game swapped it, e.g. after travel), and released on the one that holds the keys.
 		TWeakObjectPtr<APlayerController> Pressed;
 		TOptional<FVector> PawnStart;
-		const bool bHeld = AdvancePlay(Count, [&Held, &Pressed, &PawnStart, OutFarthest](APlayerController* Controller, int32 Frame)
+		const bool bHeld = AdvanceFrames(Count, [&Held, &Pressed, &PawnStart, OutFarthest](APlayerController* Controller, int32 Frame)
 		{
 			if (!Controller)
 				return;
@@ -502,7 +728,7 @@ namespace UnrealMcpRqlPlayLocal
 				else if (bFirst)
 					SendKey(Controller, Key, IE_Pressed, Key.Value);
 			}
-		}, OutAdvanced, OutError);
+		}, Saver, OutAdvanced, OutError);
 		auto Release = [&Held, &Pressed](APlayerController*, int32)
 		{
 			if (APlayerController* Target = Pressed.Get())
@@ -520,7 +746,7 @@ namespace UnrealMcpRqlPlayLocal
 		if (OutNotes)
 			NoteSharedKeyMappings(Pressed.Get(), Held, *OutNotes);
 		int32 ReleaseFrames = 0;
-		const bool bReleased = AdvancePlay(1, Release, ReleaseFrames, OutError);
+		const bool bReleased = AdvanceFrames(1, Release, Saver, ReleaseFrames, OutError);
 		OutAdvanced += ReleaseFrames;
 		return bReleased;
 	}
@@ -580,7 +806,7 @@ namespace UnrealMcpRqlPlayLocal
 	}
 }
 
-bool UnrealMcpRql::AdvancePlayAndRead(double Seconds, int32 Frames, const FString& Keys, FUnrealMcpPlayState& OutState, FString& OutError)
+bool UnrealMcpRql::AdvancePlayAndRead(double Seconds, int32 Frames, const FString& Keys, FUnrealMcpPlayState& OutState, FString& OutError, int32 SaveEvery)
 {
 	using namespace UnrealMcpRqlPlayLocal;
 	TArray<FHeldKey> Held;
@@ -589,15 +815,29 @@ bool UnrealMcpRql::AdvancePlayAndRead(double Seconds, int32 Frames, const FStrin
 	const int32 Count = PlayFrameCount(Seconds, Frames, OutError);
 	if (Count < 0)
 		return false;
+	FPlayFrameSaver Saver;
+	if (!Saver.Begin(SaveEvery, Count + (Held.Num() > 0 ? 1 : 0), OutError))
+		return false;
 	const FUnrealMcpPlayState Before = ReadPlayState();
 	int32 Advanced = 0;
 	TArray<FString> Notes;
 	double Farthest = 0.0;
-	if (!AdvanceHoldingKeys(Held, Count, Advanced, OutError, &Notes, &Farthest))
+	const bool bAdvanced = AdvanceHoldingKeys(Held, Count, Advanced, OutError, &Notes, &Farthest, Saver.IsActive() ? &Saver : nullptr);
+	FString Saved, SaveError;
+	const bool bSaved = Saver.Finish(Saved, SaveError);
+	if (!bAdvanced || !bSaved)
+	{
+		// The frames ran and their images are on disk: name them next to what went wrong.
+		TArray<FString> Parts = { OutError, SaveError, Saved };
+		Parts.Remove(FString());
+		OutError = FString::Join(Parts, TEXT("; "));
 		return false;
+	}
 	OutState = ReadPlayState();
 	OutState.FramesAdvanced = Advanced;
 	OutState.Notes.Append(Notes);
+	if (!Saved.IsEmpty())
+		OutState.Notes.Add(Saved);
 	if (MeasurePawnMotion(Before, OutState))
 		NoteInputThatMovedNothing(Before, Held, Count, Farthest, OutState);
 	return true;

@@ -65,7 +65,7 @@
 | --- | --- |
 | `console-run-command` | 运行控制台命令 / CVar |
 
-日志、PIE 状态和选择都通过 RQL 处理：`console | where Verbosity == "Error"`、`editor | set IsPlaying = true`、`editor | set Selection = [...]`。试玩测试在调用内部模拟游戏（结果确定，不受编辑器在两次调用之间 tick 的影响）：`editor | call StartPlay()`、`editor | call AdvancePlay(1.5, 0, "W, LeftShift")`（按住按键 1.5 秒，返回 pawn 的位置、速度、本次调用使它移动的距离、移动模式和已应用的映射上下文）、`editor | call StopPlay()`；Enhanced Input 扩展还添加了 `enhancedInput | call InjectInput(action, value, seconds)`（[docs/rql.md](rql.md#play-testing)）。
+日志、PIE 状态和选择都通过 RQL 处理：`console | where Verbosity == "Error"`、`editor | set IsPlaying = true`、`editor | set Selection = [...]`。试玩测试在调用内部模拟游戏（结果确定，不受编辑器在两次调用之间 tick 的影响）：`editor | call StartPlay()`、`editor | call AdvancePlay(1.5, 0, "W, LeftShift")`（按住按键 1.5 秒，返回 pawn 的位置、速度、本次调用使它移动的距离、移动模式和已应用的映射上下文；第四个参数指定每隔多少帧保存一次游戏画面）、`editor | call StopPlay()`；Enhanced Input 扩展还添加了 `enhancedInput | call InjectInput(action, value, seconds)`（[docs/rql.md](rql.md#play-testing)）。
 
 </details>
 

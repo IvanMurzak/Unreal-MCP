@@ -67,7 +67,7 @@
 | --- | --- |
 | `console-run-command` | تشغيل أمر في وحدة التحكم / CVar |
 
-السجلات وحالة PIE والتحديد كلها عبر RQL: `console | where Verbosity == "Error"`، `editor | set IsPlaying = true`، `editor | set Selection = [...]`. يحاكي اختبار اللعب اللعبة داخل الاستدعاء نفسه (بشكل حتمي ومستقل عن تحديث المحرر بين الاستدعاءات): `editor | call StartPlay()`، `editor | call AdvancePlay(1.5, 0, "W, LeftShift")` (يضغط المفاتيح لمدة 1.5 ثانية، ويعيد موقع الـ pawn وسرعته والمسافة التي حرّكه بها الاستدعاء ووضع الحركة وسياقات الربط المطبقة)، `editor | call StopPlay()`؛ ويضيف امتداد Enhanced Input الاستدعاء `enhancedInput | call InjectInput(action, value, seconds)` ([docs/rql.md](rql.md#play-testing)).
+السجلات وحالة PIE والتحديد كلها عبر RQL: `console | where Verbosity == "Error"`، `editor | set IsPlaying = true`، `editor | set Selection = [...]`. يحاكي اختبار اللعب اللعبة داخل الاستدعاء نفسه (بشكل حتمي ومستقل عن تحديث المحرر بين الاستدعاءات): `editor | call StartPlay()`، `editor | call AdvancePlay(1.5, 0, "W, LeftShift")` (يضغط المفاتيح لمدة 1.5 ثانية، ويعيد موقع الـ pawn وسرعته والمسافة التي حرّكه بها الاستدعاء ووضع الحركة وسياقات الربط المطبقة؛ ويحفظ وسيط رابع صورة عرض اللعبة كل عدد محدد من الإطارات)، `editor | call StopPlay()`؛ ويضيف امتداد Enhanced Input الاستدعاء `enhancedInput | call InjectInput(action, value, seconds)` ([docs/rql.md](rql.md#play-testing)).
 
 </details>
 

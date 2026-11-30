@@ -65,7 +65,7 @@
 | --- | --- |
 | `console-run-command` | コンソールコマンド / CVar を実行 |
 
-ログ、PIE の状態、選択は RQL で扱います: `console | where Verbosity == "Error"`、`editor | set IsPlaying = true`、`editor | set Selection = [...]`。プレイテストは呼び出しの中でゲームをシミュレートします（決定的で、呼び出しの間にエディターが tick するかどうかに左右されません）: `editor | call StartPlay()`、`editor | call AdvancePlay(1.5, 0, "W, LeftShift")`（キーを 1.5 秒押し続け、ポーンの位置、速度、その呼び出しで移動した距離、移動モード、適用されたマッピングコンテキストを返します）、`editor | call StopPlay()`。Enhanced Input 拡張機能は `enhancedInput | call InjectInput(action, value, seconds)` を追加します（[docs/rql.md](rql.md#play-testing)）。
+ログ、PIE の状態、選択は RQL で扱います: `console | where Verbosity == "Error"`、`editor | set IsPlaying = true`、`editor | set Selection = [...]`。プレイテストは呼び出しの中でゲームをシミュレートします（決定的で、呼び出しの間にエディターが tick するかどうかに左右されません）: `editor | call StartPlay()`、`editor | call AdvancePlay(1.5, 0, "W, LeftShift")`（キーを 1.5 秒押し続け、ポーンの位置、速度、その呼び出しで移動した距離、移動モード、適用されたマッピングコンテキストを返します。4 番目の引数を指定すると、そのフレーム数ごとにゲームビューを保存します）、`editor | call StopPlay()`。Enhanced Input 拡張機能は `enhancedInput | call InjectInput(action, value, seconds)` を追加します（[docs/rql.md](rql.md#play-testing)）。
 
 </details>
 

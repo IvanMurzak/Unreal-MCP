@@ -194,7 +194,7 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Unreal MCP|RQL", meta = (BlueprintInternalUseOnly = "true", RqlOwnUndo))
 	TArray<FString> Redo(int32 Steps = 1);
 
-	/** play test: start Play In Editor NOW (inside this call) and return the play state (player pawn, location, movement); bPaused (default true) keeps the game still between calls, so it moves only inside AdvancePlay / InjectInput (deterministic); a running session is kept. Then: editor | call AdvancePlay(1.0, 0, "W") */
+	/** play test: start Play In Editor NOW (inside this call) and return the play state (player pawn, location, movement); bPaused (default true) keeps the game still between calls, so it moves only inside AdvancePlay / InjectInput (deterministic) and ignores the hardware mouse; a running session is kept. Then: editor | call AdvancePlay(1.0, 0, "W") */
 	UFUNCTION(BlueprintCallable, Category = "Unreal MCP|RQL", meta = (BlueprintInternalUseOnly = "true"))
 	FUnrealMcpPlayState StartPlay(bool bPaused = true);
 
@@ -202,9 +202,9 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Unreal MCP|RQL", meta = (BlueprintInternalUseOnly = "true"))
 	void StopPlay();
 
-	/** play test: simulate the running Play In Editor session INSIDE this call for Seconds and / or Frames (fixed 1/60 s steps; at most 60 s per call) while holding Keys as the player would press them ("W, LeftShift", "SpaceBar", an axis with a value: "Gamepad_LeftY=1"; key names as FKey: W, SpaceBar, LeftMouseButton, Gamepad_FaceButton_Bottom), released on one extra frame at the end; then return the play state (pawn, Location, Velocity, Moved, MeasuredVelocity, Turned, MovementMode, Crouching, MappingContexts); a pawn that moves itself, with no movement component, reads Velocity 0, so use Moved / MeasuredVelocity. Keys go through the mapping contexts like real input. A paused session stays paused. */
+	/** play test: simulate the running Play In Editor session INSIDE this call for Seconds and / or Frames (fixed 1/60 s steps; at most 60 s per call) while holding Keys as the player would press them ("W, LeftShift", "SpaceBar", an axis with a value: "Gamepad_LeftY=1"; key names as FKey: W, SpaceBar, LeftMouseButton, Gamepad_FaceButton_Bottom), released on one extra frame at the end; then return the play state (pawn, Location, Velocity, Moved, MeasuredVelocity, Turned, MovementMode, Crouching, MappingContexts); a pawn that moves itself, with no movement component, reads Velocity 0, so use Moved / MeasuredVelocity. Keys go through the mapping contexts like real input. A paused session stays paused and gets no hardware mouse input meanwhile. SaveEvery = N also draws the game view every frame and saves each Nth one as a PNG (1: every frame, an image sequence at 60 fps; the files are named in Notes; without UMG widgets, as screenshot-game-view) */
 	UFUNCTION(BlueprintCallable, Category = "Unreal MCP|RQL", meta = (BlueprintInternalUseOnly = "true"))
-	FUnrealMcpPlayState AdvancePlay(double Seconds = 0.0, int32 Frames = 0, const FString& Keys = TEXT(""));
+	FUnrealMcpPlayState AdvancePlay(double Seconds = 0.0, int32 Frames = 0, const FString& Keys = TEXT(""), int32 SaveEvery = 0);
 };
 
 /**

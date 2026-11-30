@@ -65,7 +65,7 @@ Reflected properties के अलावा RQL इन तक भी पहु�
 | --- | --- |
 | `console-run-command` | Console command / CVar चलाता है |
 
-Logs, PIE state और selection RQL से मिलते हैं: `console | where Verbosity == "Error"`, `editor | set IsPlaying = true`, `editor | set Selection = [...]`। Play testing game को call के अंदर ही simulate करता है (deterministic, calls के बीच editor के tick होने से स्वतंत्र): `editor | call StartPlay()`, `editor | call AdvancePlay(1.5, 0, "W, LeftShift")` (keys को 1.5 s तक दबाए रखता है, और pawn की location, velocity, call में वह कितना चला, movement mode और लागू mapping contexts लौटाता है), `editor | call StopPlay()`; Enhanced Input extension `enhancedInput | call InjectInput(action, value, seconds)` जोड़ता है ([docs/rql.md](rql.md#play-testing))।
+Logs, PIE state और selection RQL से मिलते हैं: `console | where Verbosity == "Error"`, `editor | set IsPlaying = true`, `editor | set Selection = [...]`। Play testing game को call के अंदर ही simulate करता है (deterministic, calls के बीच editor के tick होने से स्वतंत्र): `editor | call StartPlay()`, `editor | call AdvancePlay(1.5, 0, "W, LeftShift")` (keys को 1.5 s तक दबाए रखता है, और pawn की location, velocity, call में वह कितना चला, movement mode और लागू mapping contexts लौटाता है; चौथा argument हर उतने frames पर game view save करता है), `editor | call StopPlay()`; Enhanced Input extension `enhancedInput | call InjectInput(action, value, seconds)` जोड़ता है ([docs/rql.md](rql.md#play-testing))।
 
 </details>
 

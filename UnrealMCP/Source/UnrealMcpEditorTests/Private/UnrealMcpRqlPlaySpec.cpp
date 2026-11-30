@@ -8,6 +8,7 @@
 #include "UnrealMcpRqlSpecFixtures.h"
 
 #include "Editor.h"
+#include "Engine/GameViewportClient.h"
 #include "Engine/World.h"
 #include "GameFramework/GameModeBase.h"
 #include "GameFramework/Pawn.h"
@@ -15,7 +16,15 @@
 #include "GameFramework/PlayerController.h"
 #include "GameFramework/PlayerInput.h"
 #include "GameFramework/WorldSettings.h"
+#include "GenericPlatform/GenericPlatformInputDeviceMapper.h"
+#include "HAL/FileManager.h"
+#include "ImageUtils.h"
 #include "InputCoreTypes.h"
+#include "Misc/App.h"
+#include "Misc/EngineVersionComparison.h"
+#include "Misc/Paths.h"
+#include "RHIGlobals.h"
+#include "UnrealClient.h"
 
 /**
  * Play testing (docs/rql.md "Play testing"): editor | call StartPlay / AdvancePlay / StopPlay and editor.PlayState. The
@@ -63,6 +72,31 @@ BEGIN_DEFINE_SPEC(FUnrealMcpRqlPlaySpec, "UnrealMcp.Tools.Rql.Play",
 	{
 		if (GEditor && GEditor->PlayWorld)
 			GEditor->EndPlayMap();
+	}
+
+	/** The game viewport client of the running session. */
+	UGameViewportClient* GameViewport() const
+	{
+		return UnrealMcpRql::PlayWorld() ? UnrealMcpRql::PlayWorld()->GetGameViewport() : nullptr;
+	}
+
+	/** A hardware mouse move as Slate's scene viewport hands it to the game viewport client. */
+	void MoveMouse(float Delta)
+	{
+		UGameViewportClient* Client = GameViewport();
+		const FInputDeviceId Device = IPlatformInputDeviceMapper::Get().GetDefaultInputDevice();
+#if UE_VERSION_OLDER_THAN(5, 6, 0)
+		Client->InputAxis(Client->Viewport, Device, EKeys::MouseX, Delta, 1.f / 60.f, 1);
+#else
+		Client->InputAxis(FInputKeyEventArgs(Client->Viewport, Device, EKeys::MouseX, Delta, 1.f / 60.f, 1, /*Timestamp*/ 0));
+#endif
+	}
+
+	void PressMouse(EInputEvent Event)
+	{
+		UGameViewportClient* Client = GameViewport();
+		Client->InputKey(FInputKeyEventArgs(Client->Viewport, IPlatformInputDeviceMapper::Get().GetDefaultInputDevice(), EKeys::LeftMouseButton, Event,
+			1.f, /*bIsTouchEvent*/ false, /*Timestamp*/ 0));
 	}
 
 	void RestoreWorld()
@@ -326,6 +360,130 @@ void FUnrealMcpRqlPlaySpec::Define()
 			const FUnrealMcpPlayState Flown = Advance(0.5, 0, TEXT("W"));
 			TestTrue(*FString::Printf(TEXT("the DefaultPawn moved (%f) with a Velocity (%f)"), Flown.Moved, Flown.Speed), Flown.Moved > 50.0 && Flown.Speed > 0.0);
 			TestEqual(TEXT("a plain read measures nothing"), UnrealMcpRql::ReadPlayState().Moved, 0.0);
+		});
+
+		It("keeps the hardware mouse from a paused session, and gives it back when resumed", [this]()
+		{
+			EndPlay();
+			if (!PreparePlayWorld())
+				return;
+			FString Error;
+			int32 Advanced = 0;
+			if (!TestTrue(*FString::Printf(TEXT("started (%s)"), *Error), UnrealMcpRql::StartPlay(/*bPaused*/ true, Error)))
+				return;
+			APlayerController* Controller = UnrealMcpRql::PlayController();
+			if (!TestNotNull(TEXT("a game viewport"), GameViewport()) || !TestNotNull(TEXT("player 0"), Controller))
+				return;
+			// How far the aim turned in a frame after a mouse move made before it.
+			auto TurnAfterMove = [this, Controller, &Advanced, &Error]()
+			{
+				const FRotator Before = Controller->GetControlRotation();
+				MoveMouse(40.f);
+				TestTrue(*FString::Printf(TEXT("advanced (%s)"), *Error), UnrealMcpRql::AdvancePlayWithKeys(0.0, 2, TEXT(""), Advanced, Error));
+				return FMath::Abs(FRotator::NormalizeAxis(Controller->GetControlRotation().Yaw - Before.Yaw));
+			};
+			UnrealMcpRql::AdvancePlayWithKeys(0.0, 2, TEXT(""), Advanced, Error);
+			TestEqual(TEXT("paused: a mouse move does not turn the aim"), TurnAfterMove(), 0.0);
+
+			// A button pressed while paused is not seen; one the game saw pressed before the pause is released.
+			PressMouse(IE_Pressed);
+			UnrealMcpRql::AdvancePlayWithKeys(0.0, 1, TEXT(""), Advanced, Error);
+			TestFalse(TEXT("paused: a press does not reach the game"), Controller->PlayerInput->IsPressed(EKeys::LeftMouseButton));
+			GEditor->SetPIEWorldsPaused(false);
+			PressMouse(IE_Pressed);
+			UnrealMcpRql::AdvancePlayWithKeys(0.0, 1, TEXT(""), Advanced, Error);
+			TestTrue(TEXT("resumed: the press reaches the game"), Controller->PlayerInput->IsPressed(EKeys::LeftMouseButton));
+			GEditor->SetPIEWorldsPaused(true);
+			PressMouse(IE_Released);
+			UnrealMcpRql::AdvancePlayWithKeys(0.0, 1, TEXT(""), Advanced, Error);
+			TestFalse(TEXT("paused: its release still does"), Controller->PlayerInput->IsPressed(EKeys::LeftMouseButton));
+
+			// The play operations' own mouse keys are not hardware.
+			const double Before = Controller->GetControlRotation().Yaw;
+			UnrealMcpRql::AdvancePlayWithKeys(0.0, 2, TEXT("MouseX=5"), Advanced, Error);
+			TestTrue(TEXT("a held MouseX turns the aim"), FMath::Abs(FRotator::NormalizeAxis(Controller->GetControlRotation().Yaw - Before)) > 1.0);
+
+			GEditor->SetPIEWorldsPaused(false);
+			TestTrue(TEXT("resumed: the mouse turns the aim"), TurnAfterMove() > 1.0);
+
+			// A handler the game binds meanwhile still runs, for what is not dropped, and the mouse stays ignored.
+			GEditor->SetPIEWorldsPaused(true);
+			int32 GameCalls = 0;
+			GameViewport()->OnOverrideInputAxis() = FOverrideInputAxisHandler::CreateLambda(
+				[&GameCalls](FInputKeyEventArgs&, float&, float&, int32&) { ++GameCalls; return false; });
+			UnrealMcpRql::AdvancePlayWithKeys(0.0, 1, TEXT(""), Advanced, Error);
+			TestEqual(TEXT("paused again: ignored"), TurnAfterMove(), 0.0);
+			TestEqual(TEXT("the game's handler got nothing"), GameCalls, 0);
+			GEditor->SetPIEWorldsPaused(false);
+			TestTrue(TEXT("resumed: turned"), TurnAfterMove() > 1.0);
+			TestEqual(TEXT("through the game's handler"), GameCalls, 1);
+			GameViewport()->OnOverrideInputAxis().Unbind(); // it holds this scope's counter
+		});
+
+		It("gives an ordinary play session the mouse", [this]()
+		{
+			EndPlay();
+			if (!PreparePlayWorld())
+				return;
+			FString Error;
+			int32 Advanced = 0;
+			if (!TestTrue(*FString::Printf(TEXT("started (%s)"), *Error), UnrealMcpRql::StartPlay(/*bPaused*/ false, Error)) || !TestNotNull(TEXT("a game viewport"), GameViewport()))
+				return;
+			TestFalse(TEXT("no handler bound"), GameViewport()->OnOverrideInputAxis().IsBound() || GameViewport()->OnOverrideInputKey().IsBound());
+			APlayerController* Controller = UnrealMcpRql::PlayController();
+			UnrealMcpRql::AdvancePlayWithKeys(0.0, 2, TEXT(""), Advanced, Error);
+			const double Before = Controller->GetControlRotation().Yaw;
+			MoveMouse(40.f);
+			UnrealMcpRql::AdvancePlayWithKeys(0.0, 2, TEXT(""), Advanced, Error);
+			TestTrue(TEXT("turned"), FMath::Abs(FRotator::NormalizeAxis(Controller->GetControlRotation().Yaw - Before)) > 1.0);
+		});
+
+		It("saves the game view every SaveEvery frames, and refuses what it cannot save before simulating", [this]()
+		{
+			EndPlay();
+			if (!PreparePlayWorld())
+				return;
+			FString Error;
+			if (!TestTrue(*FString::Printf(TEXT("started (%s)"), *Error), UnrealMcpRql::StartPlay(/*bPaused*/ true, Error)))
+				return;
+			FUnrealMcpPlayState State;
+			const double Before = UnrealMcpRql::ReadPlayState().Time;
+			TestFalse(TEXT("negative refused"), UnrealMcpRql::AdvancePlayAndRead(0.0, 10, TEXT(""), State, Error, -1));
+			TestFalse(TEXT("more than the call's frames refused"), UnrealMcpRql::AdvancePlayAndRead(0.0, 10, TEXT(""), State, Error, 11));
+			TestTrue(*FString::Printf(TEXT("says why (%s)"), *Error), Error.Contains(TEXT("no frame would be saved")));
+			TestFalse(TEXT("too many refused"), UnrealMcpRql::AdvancePlayAndRead(0.0, 601, TEXT(""), State, Error, 1));
+			TestTrue(*FString::Printf(TEXT("says how many (%s)"), *Error), Error.Contains(TEXT("at most 600")));
+			TestEqual(TEXT("nothing simulated"), UnrealMcpRql::ReadPlayState().Time, Before);
+
+			const bool bRenders = FApp::CanEverRender() && !GUsingNullRHI;
+			const TSharedPtr<FJsonObject> Call = PlayCall(TEXT("AdvancePlay"), TEXT(R"({"lit":0},{"lit":10},{"lit":"W"},{"lit":4})"));
+			if (!bRenders)
+			{
+				TestFalse(TEXT("refused without rendering"), IsOk(Call));
+				TestTrue(*FString::Printf(TEXT("names -nullrhi (%s)"), *Codes(Call)), Codes(Call).Contains(TEXT("-nullrhi")));
+				TestEqual(TEXT("nothing simulated"), UnrealMcpRql::ReadPlayState().Time, Before);
+				return;
+			}
+			TestTrue(*FString::Printf(TEXT("the operation saves (%s)"), *Codes(Call)), IsOk(Call));
+			FString Json;
+			FJsonSerializer::Serialize(Call.ToSharedRef(), TJsonWriterFactory<>::Create(&Json));
+			TestTrue(*FString::Printf(TEXT("names the files (%s)"), *Json.Left(1500)), Json.Contains(TEXT("frame_0004.png .. frame_0008.png")));
+
+			Error.Reset();
+			TestTrue(*FString::Printf(TEXT("saved (%s)"), *Error), UnrealMcpRql::AdvancePlayAndRead(0.0, 10, TEXT(""), State, Error, 5));
+			const FString* Note = State.Notes.FindByPredicate([](const FString& Text) { return Text.StartsWith(TEXT("Saved 2 game view image(s)")); });
+			if (!TestNotNull(TEXT("the note"), Note))
+				return;
+			FString First = *Note;
+			First.Split(TEXT(" .. "), &First, nullptr);
+			First = First.Mid(First.Find(TEXT(": ")) + 2);
+			for (const TCHAR* Name : { TEXT("frame_0005.png"), TEXT("frame_0010.png") })
+			{
+				FImage Image;
+				const FString Path = FPaths::GetPath(First) / Name;
+				TestTrue(*FString::Printf(TEXT("%s is an image"), *Path), FImageUtils::LoadImage(*Path, Image) && Image.SizeX > 0 && Image.SizeY > 0);
+			}
+			IFileManager::Get().DeleteDirectory(*FPaths::GetPath(First), /*RequireExists*/ false, /*Tree*/ true);
 		});
 
 		It("lists the play world's actors in playActors and reads PlayState in a query", [this]()

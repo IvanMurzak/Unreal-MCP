@@ -65,7 +65,7 @@ La skill `unreal-rql` (escrita por `unreal-skill-generate`) enseña el lenguaje 
 | --- | --- |
 | `console-run-command` | Ejecuta un comando de consola / CVar |
 
-Los logs, el estado de PIE y la selección son RQL: `console | where Verbosity == "Error"`, `editor | set IsPlaying = true`, `editor | set Selection = [...]`. Las pruebas de juego simulan el juego dentro de la llamada (de forma determinista, sin depender de que el editor avance entre llamadas): `editor | call StartPlay()`, `editor | call AdvancePlay(1.5, 0, "W, LeftShift")` (mantiene las teclas pulsadas 1,5 s y devuelve la posición del pawn, su velocidad, cuánto lo movió la llamada, el modo de movimiento y los mapping contexts aplicados), `editor | call StopPlay()`; la extensión Enhanced Input añade `enhancedInput | call InjectInput(action, value, seconds)` ([docs/rql.md](rql.md#play-testing)).
+Los logs, el estado de PIE y la selección son RQL: `console | where Verbosity == "Error"`, `editor | set IsPlaying = true`, `editor | set Selection = [...]`. Las pruebas de juego simulan el juego dentro de la llamada (de forma determinista, sin depender de que el editor avance entre llamadas): `editor | call StartPlay()`, `editor | call AdvancePlay(1.5, 0, "W, LeftShift")` (mantiene las teclas pulsadas 1,5 s y devuelve la posición del pawn, su velocidad, cuánto lo movió la llamada, el modo de movimiento y los mapping contexts aplicados; un cuarto argumento guarda la vista del juego cada ese número de fotogramas), `editor | call StopPlay()`; la extensión Enhanced Input añade `enhancedInput | call InjectInput(action, value, seconds)` ([docs/rql.md](rql.md#play-testing)).
 
 </details>
 
