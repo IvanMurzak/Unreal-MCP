@@ -114,10 +114,8 @@ namespace UnrealMcpRqlPlayLocal
 	}
 
 	/**
-	 * Whether a mouse event the game viewport got from the hardware is kept from the game. The editor's frames of a paused
-	 * session consume mouse input without acting on it, but what arrives in the editor frame a play operation runs in (after
-	 * a long call that blocked the editor: all the mouse did meanwhile) is acted on in the first advanced frame. The release of a button the game saw
-	 * pressed before the pause still arrives, or the button would stay down.
+	 * Whether a hardware mouse event is kept from the game: one that arrives in the editor frame a play operation runs in would
+	 * act in its first advanced frame. The release of a button pressed before the pause passes, or the button stays down.
 	 */
 	bool DropsMouseInput(const UGameViewportClient& Client, const FInputKeyEventArgs& Args)
 	{
@@ -132,6 +130,8 @@ namespace UnrealMcpRqlPlayLocal
 	 * From now on keep the hardware mouse from this session's game while it is paused (DropsMouseInput); resumed, it gets the
 	 * mouse again. Input the play operations send goes straight to the player controller and is not affected. The handlers
 	 * live as long as the session's viewport clients; one the game had bound is chained, one it bound since is wrapped anew.
+	 * Limitation: a game that later unbinds its own handler by its FDelegateHandle no longer matches (ours is bound in its
+	 * place, with another handle), so its handler stays chained, for the input that is not dropped, until the session ends.
 	 */
 	void IgnoreMouseWhilePaused()
 	{
@@ -184,6 +184,8 @@ namespace UnrealMcpRqlPlayLocal
 				OutError = FString::Printf(TEXT("%d images is too many for one call (at most %d): save fewer frames or advance in several calls"), TotalFrames / InEvery, MaxFiles);
 			else if (!FApp::CanEverRender() || GUsingNullRHI)
 				OutError = TEXT("SaveEvery needs an editor that renders: this one runs with the null RHI (-nullrhi); restart it windowed or with -RenderOffscreen");
+			else if (World && !FViewport::IsGameRenderingEnabled())
+				OutError = GameRenderingOff;
 			else if (World && !Viewport)
 				OutError = TEXT("SaveEvery needs a game viewport, and the session has none (Simulate In Editor)");
 			else if (Viewport && Viewport->GetSizeXY().GetMin() <= 0)
@@ -220,12 +222,24 @@ namespace UnrealMcpRqlPlayLocal
 			}
 			World->SendAllEndOfFrameUpdates();
 			Viewport->Draw();
-			// As the engine loop's end of a frame: the renderer stays at most one frame behind, or it would queue the whole call.
+			// The engine loop's end of a frame keeps the renderer near the game thread; here nothing else does, and the whole call
+			// could queue (memory, and the time to work it off counts after the limit). The fence keeps the render and RHI threads
+			// at most one frame behind; it does not wait for the GPU, which is drained every few frames (a saved frame's read too).
 			DrawnFrame.Wait();
-			DrawnFrame.BeginFence();
+			DrawnFrame.BeginFence(FRenderCommandFence::ESyncDepth::RHIThread);
+			if ((Frame + 1) % Every != 0 && (Frame + 1) % MaxFramesOnGpu == 0)
+			{
+				ENQUEUE_RENDER_COMMAND(UnrealMcpPlayDrainGpu)([](FRHICommandListImmediate& RHICmdList) { RHICmdList.SubmitAndBlockUntilGPUIdle(); });
+				FlushRenderingCommands();
+			}
 			// Texture streaming, which the editor runs once a frame: the drawn view asked for its mips.
 			IStreamingManager::Get().Tick(Delta);
-			return ++Frame % Every != 0 || Save(Viewport, OutError);
+			if (++Frame % Every == 0 && !Save(Viewport, OutError))
+				return false;
+			// A file that could not be written ends the call now: the frames left would fail too, or leave a gap.
+			while (Writes.Num() > 0 && Writes[0].Done.IsReady())
+				WaitForOldest();
+			return FailedFile.IsEmpty() || WriteError(OutError);
 		}
 
 		/** Wait for the files; what was saved ("" for nothing), or false + the file that could not be written. */
@@ -238,15 +252,25 @@ namespace UnrealMcpRqlPlayLocal
 					Saved > 1 ? *FString::Printf(TEXT(" .. %s"), *FPaths::GetCleanFilename(LastSaved)) : TEXT(""));
 			if (FailedFile.IsEmpty())
 				return true;
+			return WriteError(OutError);
+		}
+
+	private:
+		static constexpr const TCHAR* GameRenderingOff = TEXT("game rendering is disabled, so the game view is not redrawn and there is no new image to save");
+
+		/** The error of FailedFile; false, for the caller to return. */
+		bool WriteError(FString& OutError) const
+		{
 			OutError = FString::Printf(TEXT("could not write %s (is the disk full?)"), *FailedFile);
 			return false;
 		}
 
-	private:
 		/** At most this many images per call: 10 s at every frame. */
 		static constexpr int32 MaxFiles = 600;
 		/** The longest side of a saved image, as the screenshot tools cap theirs. */
 		static constexpr int32 MaxSide = 2048;
+		/** Frames the GPU may have queued before the call waits for it. */
+		static constexpr int32 MaxFramesOnGpu = 8;
 		/** Images being encoded at once: bounds the memory they hold. */
 		static constexpr int32 MaxPending = 16;
 
@@ -264,6 +288,12 @@ namespace UnrealMcpRqlPlayLocal
 
 		bool Save(FViewport* Viewport, FString& OutError)
 		{
+			// Drawing did nothing: the view still holds an older frame.
+			if (!FViewport::IsGameRenderingEnabled())
+			{
+				OutError = GameRenderingOff;
+				return false;
+			}
 			const FIntPoint Source = Viewport->GetSizeXY();
 			TArray<FColor> Pixels;
 			if (Source.GetMin() <= 0 || !Viewport->ReadPixels(Pixels, FReadSurfaceDataFlags(), FIntRect(FIntPoint::ZeroValue, Source)))
@@ -281,6 +311,8 @@ namespace UnrealMcpRqlPlayLocal
 			Size = FIntPoint(FMath::Max(1, FMath::RoundToInt(Source.X * Scale)), FMath::Max(1, FMath::RoundToInt(Source.Y * Scale)));
 			while (Writes.Num() >= MaxPending)
 				WaitForOldest();
+			if (!FailedFile.IsEmpty())
+				return WriteError(OutError);
 			FWrite& Write = Writes.AddDefaulted_GetRef();
 			Write.File = Folder / FString::Printf(TEXT("frame_%04d.png"), Frame);
 			Write.Done = Async(EAsyncExecution::ThreadPool, [Pixels = MoveTemp(Pixels), Source, Target = Size, Path = Write.File]() mutable
@@ -449,7 +481,7 @@ bool UnrealMcpRqlPlayLocal::AdvanceFrames(int32 Frames, TFunctionRef<void(APlaye
 	UWorld* World = PlayWorld();
 	if (!World)
 	{
-		OutError = UnrealMcpRqlPlayLocal::NoSessionError;
+		OutError = NoSessionError;
 		return false;
 	}
 	// Gameplay that calls Modify() would otherwise record PIE objects into the RQL call's transaction (the editor then
@@ -859,8 +891,12 @@ bool UnrealMcpRql::AdvancePlayAndRead(double Seconds, int32 Frames, const FStrin
 	if (!bAdvanced || !bSaved)
 	{
 		// The frames ran and their images are on disk: name them next to what went wrong.
-		TArray<FString> Parts = { OutError, SaveError, Saved };
-		Parts.Remove(FString());
+		TArray<FString> Parts;
+		for (const FString& Part : { OutError, SaveError, Saved })
+		{
+			if (!Part.IsEmpty())
+				Parts.AddUnique(Part); // a write error ended the call: OutError and SaveError are the same
+		}
 		OutError = FString::Join(Parts, TEXT("; "));
 		return false;
 	}

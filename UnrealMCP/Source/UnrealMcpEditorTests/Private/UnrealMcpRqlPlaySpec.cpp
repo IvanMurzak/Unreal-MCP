@@ -107,6 +107,19 @@ BEGIN_DEFINE_SPEC(FUnrealMcpRqlPlaySpec, "UnrealMcp.Tools.Rql.Play",
 #endif
 	}
 
+	/** Delete the folder of saved frames a result names ("" when it names none), and return it. */
+	FString DeleteSavedFrames(const FString& Result)
+	{
+		const FString Root = TEXT("/UnrealMCP/PlayFrames/");
+		const int32 At = Result.Find(Root);
+		FString Name, Rest;
+		if (At == INDEX_NONE || !Result.Mid(At + Root.Len()).Split(TEXT("/"), &Name, &Rest) || Name.IsEmpty())
+			return FString();
+		const FString Folder = FPaths::ProjectSavedDir() + Root.RightChop(1) + Name;
+		IFileManager::Get().DeleteDirectory(*Folder, /*RequireExists*/ false, /*Tree*/ true);
+		return Folder;
+	}
+
 	void RestoreWorld()
 	{
 		EndPlay();
@@ -483,6 +496,16 @@ void FUnrealMcpRqlPlaySpec::Define()
 			FString Json;
 			FJsonSerializer::Serialize(Call.ToSharedRef(), TJsonWriterFactory<>::Create(&Json));
 			TestTrue(*FString::Printf(TEXT("names the files (%s)"), *Json.Left(1500)), Json.Contains(TEXT("frame_0004.png .. frame_0008.png")));
+			TestFalse(TEXT("and their folder"), DeleteSavedFrames(Json).IsEmpty());
+
+			// Drawing does nothing now, so an image would be an old frame.
+			const double BeforeOff = UnrealMcpRql::ReadPlayState().Time;
+			FViewport::SetGameRenderingEnabled(false);
+			const bool bSavedWhileOff = UnrealMcpRql::AdvancePlayAndRead(0.0, 10, TEXT(""), State, Error, 5);
+			FViewport::SetGameRenderingEnabled(true);
+			TestFalse(TEXT("refused while game rendering is off"), bSavedWhileOff);
+			TestTrue(*FString::Printf(TEXT("says why (%s)"), *Error), Error.Contains(TEXT("game rendering is disabled")));
+			TestEqual(TEXT("nothing simulated while it is off"), UnrealMcpRql::ReadPlayState().Time, BeforeOff);
 
 			Error.Reset();
 			TestTrue(*FString::Printf(TEXT("saved (%s)"), *Error), UnrealMcpRql::AdvancePlayAndRead(0.0, 10, TEXT(""), State, Error, 5));
@@ -498,7 +521,7 @@ void FUnrealMcpRqlPlaySpec::Define()
 				const FString Path = FPaths::GetPath(First) / Name;
 				TestTrue(*FString::Printf(TEXT("%s is an image"), *Path), FImageUtils::LoadImage(*Path, Image) && Image.SizeX > 0 && Image.SizeY > 0);
 			}
-			IFileManager::Get().DeleteDirectory(*FPaths::GetPath(First), /*RequireExists*/ false, /*Tree*/ true);
+			DeleteSavedFrames(*Note);
 		});
 
 		It("lists the play world's actors in playActors and reads PlayState in a query", [this]()
