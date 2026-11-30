@@ -56,9 +56,8 @@ Prompts/Resources ship empty-but-wired (§10), as designed.
 - **§2.3 ProxyTool — shipped in `bridge/`, not via an upstream 6.8.0 bump.** The design proposed an
   additive MCP-Plugin-dotnet PR (`com.IvanMurzak.McpPlugin` 6.8.0). In practice the documented
   fallback was taken: `ProxyTool` + `ProxyToolFactory` live entirely under `bridge/src/Tools/`
-  (`IRunTool` + `ToolManager.AddTool` are already public), so the bridge/server pin **stays frozen at
-  `com.IvanMurzak.McpPlugin[.Server]` 6.7.0 / `com.IvanMurzak.ReflectorNet` 5.3.1** (no
-  `UseLocalMcpPlugin` switch is wired today). A future upstream 6.8.0 ProxyTool can replace the local
+  (`IRunTool` + `ToolManager.AddTool` are already public), so **no pin change was needed** (it was McpPlugin 6.7.0
+  then; the bridge csproj holds the live pin). A future upstream 6.8.0 ProxyTool can replace the local
   copy through its own pipeline; until then, §2.3/§9.2's "≥ 6.8.0" is forward-looking, not the
   shipped state.
 - **§8 served vs. visible.** A tool is **served** iff it passes the `enabledTools` **whitelist** (empty
@@ -1210,7 +1209,7 @@ download URL embeds the version (§6) and the handshake double-checks it, so the
 skew. The **consumed shared-server version is independent**: `cli/src/lib/server-version.ts`
 `SERVER_VERSION` pins the GameDev-MCP-Server release (§6) and is bumped deliberately, never by
 `bump_version.py`. `ipcVersion` (integer, starts at 1) only bumps on breaking IPC changes. NuGet
-pins (`com.IvanMurzak.McpPlugin` ≥ 6.8.0 w/ ProxyTool) are owned by
+pins (`com.IvanMurzak.McpPlugin` ≥ 6.8.0 w/ ProxyTool, `com.IvanMurzak.Rql`) are owned by
 upstream release pipelines — never bumped ad-hoc (Godot lockstep rule).
 
 ### 9.3 Test strategy
