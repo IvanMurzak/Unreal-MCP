@@ -89,18 +89,7 @@ License   : https://github.com/IvanMurzak/com.IvanMurzak.McpPlugin/blob/main/LIC
 The MCP plugin host the sidecar runs (SignalR client + tool registry).
 
 --------------------------------------------------------------------------
-7. com.IvanMurzak.ReflectorNet
---------------------------------------------------------------------------
-Version   : as pinned by bridge/src/com.IvanMurzak.Unreal.MCP.Bridge.csproj
-Publisher : Ivan Murzak
-License   : Apache License, Version 2.0
-Source    : https://github.com/IvanMurzak/ReflectorNet
-License   : https://github.com/IvanMurzak/ReflectorNet/blob/main/LICENSE
-
-Reflection / serialization library used by the McpPlugin host.
-
---------------------------------------------------------------------------
-8. RQL (Reflection Query Language): com.IvanMurzak.Rql and the C++ runtime
+7. RQL (Reflection Query Language): com.IvanMurzak.Rql and the C++ runtime
 --------------------------------------------------------------------------
 Version   : 0.5.0 (NuGet, in the sidecar); C++ runtime vendored from commit
             217e2a3659284b4e6610b27c07d26368a1238564
@@ -118,7 +107,7 @@ commercial products, except providing a product that competes with the
 licensor's products.
 
 --------------------------------------------------------------------------
-9. Code-Exec: the code_exec Python runtime
+8. Code-Exec: the code_exec Python runtime
 --------------------------------------------------------------------------
 Version   : 0.5.1, vendored from commit e8627a2
 Publisher : Ivan Murzak

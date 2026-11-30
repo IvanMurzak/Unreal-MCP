@@ -5,7 +5,7 @@ publish.py — publish self-contained single-file `unreal-mcp-bridge` binaries p
 docs/ARCHITECTURE.md §6 BUNDLE model, issue #45: `unreal-mcp-bridge-<rid>.zip` release artifacts.
 
 The published binary is SELF-CONTAINED: the end user needs no .NET SDK/runtime installed.
-Trimming is OFF (McpPlugin/ReflectorNet/SignalR are reflection-heavy; see the bridge csproj).
+Trimming is OFF (McpPlugin/SignalR are reflection-heavy; see the bridge csproj).
 
 Output (paths relative to this script, so it works from any cwd):
   bridge/publish/<rid>/                       the publish dir (one apphost, no .pdb / loose DLLs)

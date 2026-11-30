@@ -10,7 +10,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import release_dependency_guard as guard
 
 PUBLISHED = {
-    "com.ivanmurzak.reflectornet": ["5.5.0"],
+    "com.ivanmurzak.mcpplugin": ["5.5.0"],
     "com.ivanmurzak.rql": ["0.1.0", "0.2.0"],
     "com.ivanmurzak.codeexec": ["0.3.0"],
 }
@@ -21,7 +21,7 @@ NUSPEC = '<package xmlns="http://schemas.microsoft.com/packaging/2013/05/nuspec.
 BRIDGE_CSPROJ = """<Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup><Version>0.25.0</Version><RqlVersion>%s</RqlVersion></PropertyGroup>
   <ItemGroup>
-    <PackageReference Include="com.IvanMurzak.ReflectorNet" Version="5.5.0" />
+    <PackageReference Include="com.IvanMurzak.McpPlugin" Version="5.5.0" />
     <PackageReference Include="com.IvanMurzak.Rql" Version="$(RqlVersion)" />
   </ItemGroup>
 </Project>

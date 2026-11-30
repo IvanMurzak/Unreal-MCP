@@ -344,7 +344,7 @@ python commands/bump_version.py --new-version 0.2.0     # add --what-if to previ
 ```
 
 **Never hand-edit one of them alone.** The NuGet pins
-(`com.IvanMurzak.ReflectorNet`, `com.IvanMurzak.McpPlugin`) are owned by
+(`com.IvanMurzak.McpPlugin`, `com.IvanMurzak.Rql`) are owned by
 the upstream release pipelines — never bump them here.
 
 ### The shared MCP server is released separately

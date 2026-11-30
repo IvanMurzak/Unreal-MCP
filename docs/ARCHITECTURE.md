@@ -3,7 +3,7 @@
 > Authoritative architecture design for the `IvanMurzak/Unreal-MCP` mono-repo.
 >
 > **Locked decisions (Ivan, 2026-06-10 — not relitigated here):** C++ UE editor plugin + auto-managed
-> .NET sidecar reusing MCP-Plugin-dotnet + ReflectorNet (SignalR to ai-game.dev / custom server,
+> .NET sidecar reusing MCP-Plugin-dotnet (SignalR to ai-game.dev / custom server,
 > device-code + bearer auth). UE 5.7 development target, declared floor 5.5+. CI on a self-hosted
 > Windows runner with UE 5.7. Public mono-repo, Apache-2.0, Godot-MCP-style layout. Unity-MCP feature
 > parity PLUS Unreal-unique tools (Blueprints first-class). Single main Slate window holding all
@@ -152,7 +152,7 @@ Unreal sidecar from a Unity editor.
 └───────────────▲──────────────────────────────────────────────────────────┘
                 │ IPC: 127.0.0.1 TCP, newline-delimited JSON, token-authed
 ┌───────────────▼──────────  unreal-mcp-bridge (.NET 10, self-contained) ──┐
-│  McpPlugin host (NuGet com.IvanMurzak.McpPlugin + ReflectorNet)           │
+│  McpPlugin host (NuGet com.IvanMurzak.McpPlugin)                          │
 │  ┌─ IpcClient ── dials the plugin, reconnect w/ backoff                  │
 │  ├─ ProxyToolFactory ── manifest → IRunTool proxies → IToolManager       │
 │  └─ McpPlugin SignalR client ── Cloud (ai-game.dev) / Custom server      │
@@ -328,7 +328,7 @@ Spot-verified in MCP-Plugin-dotnet source (feasibility probe confirmed accurate)
 
 - `IRunTool` is schema-blind: `InputSchema`/`OutputSchema` are plain `JsonNode?` properties, and
   `Run(string requestId, IReadOnlyDictionary<string, JsonElement>?, CancellationToken)` receives
-  raw JSON — no ReflectorNet/MethodInfo binding required (`IRunTool.cs:20–86`).
+  raw JSON — no reflection/MethodInfo binding required (`IRunTool.cs:20–86`).
 - Runtime mutation after `Build()`: `IMcpPlugin.McpManager.ToolManager` (`IMcpPlugin.cs:20`,
   `IMcpManager.cs:36`) exposes `AddTool(name, IRunTool)` / `RemoveTool(name)` /
   `SetToolVisible(name, bool)` (formerly `SetToolEnabled`), each firing `_onToolsUpdated` (`McpToolManager.cs:73–121`) which
@@ -1210,7 +1210,7 @@ download URL embeds the version (§6) and the handshake double-checks it, so the
 skew. The **consumed shared-server version is independent**: `cli/src/lib/server-version.ts`
 `SERVER_VERSION` pins the GameDev-MCP-Server release (§6) and is bumped deliberately, never by
 `bump_version.py`. `ipcVersion` (integer, starts at 1) only bumps on breaking IPC changes. NuGet
-pins (`com.IvanMurzak.McpPlugin` ≥ 6.8.0 w/ ProxyTool, `com.IvanMurzak.ReflectorNet`) are owned by
+pins (`com.IvanMurzak.McpPlugin` ≥ 6.8.0 w/ ProxyTool) are owned by
 upstream release pipelines — never bumped ad-hoc (Godot lockstep rule).
 
 ### 9.3 Test strategy

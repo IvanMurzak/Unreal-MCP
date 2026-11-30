@@ -1,0 +1,17 @@
+<Project>
+  <!--
+    TEMPORARY pre-release feed (see the "TEMPORARY PRE-RELEASE PIN" entry in src/com.IvanMurzak.Unreal.MCP.Bridge.csproj):
+    bridge/prerelease-packages/ holds com.IvanMurzak.McpPlugin and com.IvanMurzak.McpPlugin.Common 8.26.2-dev.fc54b8d, packed
+    from MCP-Plugin-dotnet integration/rn-retire fc54b8d. Every project under bridge/ (the sidecar and its tests)
+    restores from it in addition to the configured sources.
+    Delete this file and prerelease-packages/ when the pins move back to published nuget.org versions.
+  -->
+  <!-- Keep any Directory.Build.props above this folder in effect (MSBuild imports only the nearest one). -->
+  <PropertyGroup>
+    <_UnrealMcpParentBuildProps>$([MSBuild]::GetPathOfFileAbove('Directory.Build.props', '$(MSBuildThisFileDirectory)../'))</_UnrealMcpParentBuildProps>
+  </PropertyGroup>
+  <Import Project="$(_UnrealMcpParentBuildProps)" Condition="'$(_UnrealMcpParentBuildProps)' != ''" />
+  <PropertyGroup>
+    <RestoreAdditionalProjectSources>$(RestoreAdditionalProjectSources);$(MSBuildThisFileDirectory)prerelease-packages</RestoreAdditionalProjectSources>
+  </PropertyGroup>
+</Project>
