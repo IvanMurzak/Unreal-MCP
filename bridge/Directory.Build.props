@@ -1,8 +1,8 @@
 <Project>
   <!--
     TEMPORARY pre-release feed (see the "TEMPORARY PRE-RELEASE PIN" entry in src/com.IvanMurzak.Unreal.MCP.Bridge.csproj):
-    bridge/prerelease-packages/ holds com.IvanMurzak.McpPlugin and com.IvanMurzak.McpPlugin.Common 8.26.2-dev.218c1cc, packed
-    from MCP-Plugin-dotnet integration/rn-retire 218c1cc. Every project under bridge/ (the sidecar and its tests)
+    bridge/prerelease-packages/ holds com.IvanMurzak.McpPlugin and com.IvanMurzak.McpPlugin.Common 8.26.2-dev.cfb99ed, packed
+    from MCP-Plugin-dotnet integration/rn-retire cfb99ed. Every project under bridge/ (the sidecar and its tests)
     restores from it in addition to the configured sources.
     Delete this file and prerelease-packages/ when the pins move back to published nuget.org versions.
   -->
