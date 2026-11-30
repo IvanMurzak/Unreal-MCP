@@ -219,15 +219,16 @@ TArray<UnrealAIControlRigGraph::FLinkPaths> UnrealAIControlRigGraph::LinksAround
 	return Out;
 }
 
-void UnrealAIControlRigGraph::WarnReplacedLinks(const URigVMGraph* Graph, const TArray<FLinkPaths>& Before)
+void UnrealAIControlRigGraph::WarnReplacedLinks(UControlRigBlueprint* Rig, const TArray<FLinkPaths>& Before)
 {
+	const URigVMGraph* Graph = Rig->GetModel();
 	for (const FLinkPaths& Lost : Before)
 	{
 		if (IsLinked(Graph, Lost))
 			continue;
 		const URigVMPin* From = Graph->FindPin(Lost.From);
-		UnrealMcpRql::Warn(FString::Printf(TEXT("%s was linked from %s (%s) and no longer is; to bring that link back: Connect(rig, \"%s\", \"%s\")"),
-			*Lost.To, *Lost.From, From ? *From->GetNode()->GetNodeTitle() : TEXT("removed"), *Lost.From, *Lost.To));
+		UnrealMcpRql::Warn(FString::Printf(TEXT("%s was linked from %s (%s) and no longer is; to bring that link back: Connect(\"%s\", \"%s\", \"%s\")"),
+			*Lost.To, *Lost.From, From ? *From->GetNode()->GetNodeTitle() : TEXT("removed"), *static_cast<UObject*>(Rig)->GetOutermost()->GetName(), *Lost.From, *Lost.To));
 	}
 }
 
@@ -482,7 +483,7 @@ bool UnrealAIControlRigGraph::SetPin(UControlRigBlueprint* Rig, URigVMPin* Pin, 
 				RestoreLinks(Controller, Links);
 				return false;
 			}
-			WarnReplacedLinks(Controller->GetGraph(), Links);
+			WarnReplacedLinks(Rig, Links);
 			OutValue = TEXT("@") + From->GetPinPath();
 			return true;
 		}
@@ -501,7 +502,7 @@ bool UnrealAIControlRigGraph::SetPin(UControlRigBlueprint* Rig, URigVMPin* Pin, 
 			RestoreLinks(Controller, Links);
 			return false;
 		}
-		WarnReplacedLinks(Controller->GetGraph(), Links);
+		WarnReplacedLinks(Rig, Links);
 		OutValue = TEXT("@") + Variable.Name.ToString();
 		return true;
 	}
@@ -532,7 +533,7 @@ bool UnrealAIControlRigGraph::SetPin(UControlRigBlueprint* Rig, URigVMPin* Pin, 
 		return UnrealMcpRql::Failed<bool>(FString::Printf(TEXT("could not set %s (%s) to '%s'; its text form is like %s"),
 			*Pin->GetPinPath(), *PinType(Pin), *Value, *Example));
 	}
-	WarnReplacedLinks(Controller->GetGraph(), Links);
+	WarnReplacedLinks(Rig, Links);
 	for (const FLinkPaths& Kept : Links)
 	{
 		// The struct pin it is part of, or a member pin: their links stay, and win over the value.

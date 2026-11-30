@@ -447,7 +447,7 @@ void FUnrealAIControlRigSpec::Define()
 			if (!TestTrue(TEXT("Weight is linked"), Weight && Weight->GetLinkedSourcePins().Num() == 1))
 				return;
 			const FString Getter = Weight->GetLinkedSourcePins()[0]->GetPinPath();
-			const FString Restore = FString::Printf(TEXT("Connect(rig, '%s', 'AimRoot.Weight')"), *Getter);
+			const FString Restore = FString::Printf(TEXT("Connect('%s', '%s', 'AimRoot.Weight')"), *Path, *Getter);
 
 			// controlRig | call SetPin("@RIG@", "AimRoot.Weight", "0.8")      a value over a link
 			TestTrue(TEXT("value over a link"), Set(TEXT("AimRoot.Weight"), TEXT("0.8"), Out));
@@ -474,7 +474,7 @@ void FUnrealAIControlRigSpec::Define()
 			Says(TEXT("a member of a linked pin"), Out, TEXT("AimRoot.Primary.Target is still linked from ToRig.Global"));
 			// controlRig | call SetPin("@RIG@", "AimRoot.Primary.Target.X", "@Other")      a link there breaks the struct's link
 			TestTrue(TEXT("a link on a member"), Set(TEXT("AimRoot.Primary.Target.X"), TEXT("@Other"), Out));
-			Says(TEXT("a link on a member"), Out, TEXT("Connect(rig, 'ToRig.Global', 'AimRoot.Primary.Target')"));
+			Says(TEXT("a link on a member"), Out, TEXT("'ToRig.Global', 'AimRoot.Primary.Target')"));
 
 			// controlRig | call Connect("@RIG@", "<Forwards Solve>.ExecuteContext", "Second.ExecuteContext")      AimRoot no longer runs
 			TestTrue(TEXT("second"), Run(SpecCall(TEXT("controlRig"), TEXT("AddUnit"), { SpecLit(Path), SpecLit(TEXT("AimItem")), SpecLit(TEXT("Item=Root")), SpecLit(TEXT("")), SpecLit(TEXT("Second")) }), &Out));
@@ -488,7 +488,7 @@ void FUnrealAIControlRigSpec::Define()
 				const FString SecondExecute = UnrealAIControlRigGraph::ExecuteInput(SecondNode)->GetPinPath();
 				Rig->GetController()->BreakAllLinks(SecondExecute, /*bAsInput*/ true); // out of the chain: the engine refuses a link to a node later in it
 				TestTrue(TEXT("execute link replaced"), Connect(Start->GetPinPath(), SecondExecute, Out));
-				Says(TEXT("execute link replaced"), Out, FString::Printf(TEXT("Connect(rig, '%s', '%s')"), *Start->GetPinPath(), *AimExecute));
+				Says(TEXT("execute link replaced"), Out, FString::Printf(TEXT("Connect('%s', '%s', '%s')"), *Path, *Start->GetPinPath(), *AimExecute));
 			}
 			TestTrue(TEXT("rig deleted"), Run(SpecCall(TEXT("editor"), TEXT("DeleteAsset"), { SpecLit(Path), TEXT(R"({"lit":true})") })));
 		});

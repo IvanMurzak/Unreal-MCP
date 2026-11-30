@@ -39,8 +39,8 @@ namespace UnrealAIControlRigGraph
 	/** The links that setting or linking @p Pin can break: into it, its parent pins and its member pins; out of it for an execute pin. */
 	TArray<FLinkPaths> LinksAround(const URigVMPin* Pin);
 
-	/** Warn (UnrealMcpRql::Warn) about each link of @p Before the graph no longer has: what it was and the Connect that restores it. */
-	void WarnReplacedLinks(const URigVMGraph* Graph, const TArray<FLinkPaths>& Before);
+	/** Warn (UnrealMcpRql::Warn) about each link of @p Before the rig graph no longer has: what it was and the Connect that restores it. */
+	void WarnReplacedLinks(UControlRigBlueprint* Rig, const TArray<FLinkPaths>& Before);
 
 	/** The rig's graph controller (null after Fail when the rig has no graph). */
 	URigVMController* Controller(UControlRigBlueprint* Rig);
