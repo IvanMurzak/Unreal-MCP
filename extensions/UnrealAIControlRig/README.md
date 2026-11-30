@@ -73,7 +73,8 @@ unreal.asset("/Game/Rigs/CR_LookAt") | select Variables Nodes
 
 Executing units run at the end of Forwards Solve (or after `After`); pure units run when their outputs are linked. Values
 are `"@Variable"` / `"@Node.Pin"` links, element names for item pins (`"head"`, `"Control:Target"`), `"(0, 1, 0)"`, enum
-names, or the pin's text form. A bare rig is built with `CreateRig(path)`, `AddBone`, `AddControl` and `AddTwoBoneIK`.
+names, or the pin's text form. A link that `SetPin` or `Connect` replaces is named in the answer's `call-warning` with the `Connect`
+call that brings it back. A bare rig is built with `CreateRig(path)`, `AddBone`, `AddControl` and `AddTwoBoneIK`.
 
 World traces work from a rig in an Anim Blueprint with no setting to enable, in rig space (a hit on the ground under the
 character is a small negative Z, a miss is `(0, 0, 0)` with `bHit` false). To see what a rig computes while playing, store
