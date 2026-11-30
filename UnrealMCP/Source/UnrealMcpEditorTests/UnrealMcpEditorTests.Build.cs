@@ -43,6 +43,9 @@ public class UnrealMcpEditorTests : ModuleRules
 			"SlateCore",
 			"FileUtilities",  // FZipArchiveWriter builds the fixture zips of the bridge-download spec
 			"Projects",       // IPluginManager: the sidecar spec checks whether the plugin ships SHA256SUMS
+			"InputCore",       // EKeys: the play spec sends hardware mouse events
+			"ApplicationCore", // IPlatformInputDeviceMapper: from the default input device
+			"RHI",             // GUsingNullRHI: whether the play spec can save frames
 			"ImageCore",      // FImage: the screenshot exposure spec decodes the captured PNGs (DEV-269)
 			"CinematicCamera", // ACineCameraActor: the screenshot exposure spec captures from one (DEV-269)
 		});

@@ -29,6 +29,24 @@ namespace UnrealAIControlRigGraph
 	/** The pin default text of an element key, as the Control Rig editor writes it: (Type=Bone,Name="Hand"). */
 	FString KeyText(const FRigElementKey& Key);
 
+	/** A link of the rig graph as its two pin paths, with what its source was: a bound variable's getter goes with its link. */
+	struct FLinkPaths
+	{
+		FString From;
+		FString To;
+		FString FromTitle;
+		FString Variable; // the variable when the source is the whole value of a getter
+	};
+
+	/** The links that setting or linking @p Pin can break: into it, its parent pins and its member pins; out of it for an execute pin. */
+	TArray<FLinkPaths> LinksAround(const URigVMPin* Pin);
+
+	/**
+	 * Warn (UnrealMcpRql::Warn) about each link of @p Before the rig graph no longer has: what it was, and the call that
+	 * restores it when one can: Connect while both pins exist, SetPin "@Variable" when a variable's getter went with the link.
+	 */
+	void WarnReplacedLinks(UControlRigBlueprint* Rig, const TArray<FLinkPaths>& Before);
+
 	/** The rig's graph controller (null after Fail when the rig has no graph). */
 	URigVMController* Controller(UControlRigBlueprint* Rig);
 
@@ -60,7 +78,8 @@ namespace UnrealAIControlRigGraph
 	 * Set @p Pin from text, recording each node it adds in @p OutAdded: "@Variable" links a getter of that rig variable,
 	 * "@Node.Pin" links another node's output; an element key pin takes an element name ("head", "Bone:head"); a struct of
 	 * numbers takes "(0, 1, 0)"; anything else is the pin's own text form ("(X=0,Y=1,Z=0)", "Direction", "True"). Returns
-	 * the value as the pin now holds it in @p OutValue ("@LookAtTarget" for a link); false after Fail.
+	 * the value as the pin now holds it in @p OutValue ("@LookAtTarget" for a link); false after Fail. Each link the new
+	 * value replaced is a warning of the call (WarnReplacedLinks).
 	 */
 	bool SetPin(UControlRigBlueprint* Rig, URigVMPin* Pin, const FString& Value, TArray<URigVMNode*>& OutAdded, FString& OutValue);
 

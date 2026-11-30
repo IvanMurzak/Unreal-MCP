@@ -93,7 +93,7 @@ Results come back as compact rows (header line, then col|col). Long results are 
   actors | get Components | where $ is LightComponentBase | group-by $type | select key, count, avg = items.avg(Intensity)
   levels | select Map IsPersistent IsCurrent IsVisible
   editor | select IsPlaying IsPaused Selection
-  editor | select PlayState      while play testing (editor | call StartPlay() / AdvancePlay(seconds, frames, keys) in rql-mutate); playActors = the game world's actors
+  editor | select PlayState      while play testing (editor | call StartPlay() / AdvancePlay(seconds, frames, keys, saveEvery) in rql-mutate); playActors = the game world's actors
   editor | select NextUndo UndoHistory RedoHistory      what Ctrl+Z / Ctrl+Y would revert (RQL steps are "RQL: <query>")
   actors | where $ is Volume | select Label BrushExtent BrushBounds      volume shapes (BrushExtent null = no brush, no shape)
   unreal.asset("/Game/Data/DT_Weapons") | get Rows | where Value.Damage > 10 | select Key Value.Damage
@@ -150,6 +150,7 @@ Play test (simulate the game and its input inside the call; never wait for the e
   editor | call StartPlay()              starts Play In Editor now, paused between calls; returns PlayState (PawnClass, Location, Velocity, MovementMode, Crouching, MaxWalkSpeed, MappingContexts)
   editor | call AdvancePlay(1.5, 0, "W, LeftShift")      holds W + LeftShift for 1.5 s (fixed 1/60 s frames, through the mapping contexts), releases, returns PlayState; check each key's Moved / MeasuredVelocity (a pawn that moves itself, with no movement component, reads Velocity 0), Notes flags keys that cannot differ or moved nothing
   editor | call AdvancePlay(0, 1, "SpaceBar")      one frame pressed       editor | call AdvancePlay(2)      just let 2 s pass       editor | call StopPlay()
+  editor | call AdvancePlay(3, 0, "W", 10)      also saves the game view every 10 frames as PNGs (named in Notes)
   rql-query: editor | select PlayState        playActors | where Label == "Car" | select Location      (the game world's actors)
 Data, tags, settings (settings are saved to their ini at once, tag edits too; neither is undoable):
   unreal.asset("/Game/Data/DT_Weapons") | set Rows["Sword"].Damage = 12        call AddRow("Bow", {Damage: 7}) / RemoveRow / RenameRow / DuplicateRow

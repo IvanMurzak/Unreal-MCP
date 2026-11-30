@@ -65,7 +65,7 @@ The `unreal-rql` skill (written by `unreal-skill-generate`) teaches the language
 | --- | --- |
 | `console-run-command` | Run a console command / CVar |
 
-Logs, PIE state and the selection are RQL: `console | where Verbosity == "Error"`, `editor | set IsPlaying = true`, `editor | set Selection = [...]`. Play testing simulates the game inside the call (deterministic, independent of the editor ticking between calls): `editor | call StartPlay()`, `editor | call AdvancePlay(1.5, 0, "W, LeftShift")` (holds keys for 1.5 s, returns the pawn's location, velocity, how far the call moved it, movement mode and applied mapping contexts), `editor | call StopPlay()`; the Enhanced Input extension adds `enhancedInput | call InjectInput(action, value, seconds)` ([docs/rql.md](rql.md#play-testing)).
+Logs, PIE state and the selection are RQL: `console | where Verbosity == "Error"`, `editor | set IsPlaying = true`, `editor | set Selection = [...]`. Play testing simulates the game inside the call (deterministic, independent of the editor ticking between calls): `editor | call StartPlay()`, `editor | call AdvancePlay(1.5, 0, "W, LeftShift")` (holds keys for 1.5 s, returns the pawn's location, velocity, how far the call moved it, movement mode and applied mapping contexts; a fourth argument saves the game view every that many frames), `editor | call StopPlay()`; the Enhanced Input extension adds `enhancedInput | call InjectInput(action, value, seconds)` ([docs/rql.md](rql.md#play-testing)).
 
 </details>
 
@@ -157,7 +157,7 @@ Install an extension when your project uses one of the engine systems below, or 
 unreal-mcp-cli install-extension com.ivanmurzak.unreal-ai-gas "<UEProject>"
 ```
 
-Extensions need Unreal Engine 5.7+ (Mesh Terrain, Mesh Terrain Water 5.8+), Unreal MCP 0.26.0+ (ControlRig 0.28.0+, EnhancedInput 0.29.0+, MeshTerrain, MeshTerrainWater 0.31.3+) in the same project, and a C++ toolchain: releases ship as source and compile for your project (on next editor open, or now with `--build`). The install id is `com.ivanmurzak.unreal-ai-<id>` with the id from the table below. Install options (`--version`, `--build`, offline `--source`): [Installing an extension into a project](EXTENSIONS.md#installing-an-extension-into-a-project).
+Extensions need Unreal Engine 5.7+ (Mesh Terrain, Mesh Terrain Water 5.8+), Unreal MCP 0.26.0+ (ControlRig, Landscape, MeshTerrain, MeshTerrainWater 0.34.0+, EnhancedInput 0.29.0+) in the same project, and a C++ toolchain: releases ship as source and compile for your project (on next editor open, or now with `--build`). The install id is `com.ivanmurzak.unreal-ai-<id>` with the id from the table below. Install options (`--version`, `--build`, offline `--source`): [Installing an extension into a project](EXTENSIONS.md#installing-an-extension-into-a-project).
 
 | Extension (id) | Description |
 | --- | --- |

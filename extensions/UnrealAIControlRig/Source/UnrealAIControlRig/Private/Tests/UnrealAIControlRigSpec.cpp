@@ -29,6 +29,7 @@
 #include "ControlRigBlueprintLegacy.h"
 #include "Kismet2/BlueprintEditorUtils.h"
 #include "Rigs/RigHierarchy.h"
+#include "RigVMModel/RigVMController.h"
 #include "RigVMModel/RigVMGraph.h"
 #include "RigVMModel/RigVMPin.h"
 #include "RigVMModel/Nodes/RigVMUnitNode.h"
@@ -407,6 +408,112 @@ void FUnrealAIControlRigSpec::Define()
 			TestTrue(TEXT("compile ran"), Run(SpecCall(Path, TEXT("Compile"), {}), &Compiled));
 			TestTrue(*FString::Printf(TEXT("compiles (%s)"), *SpecJson(Compiled).Left(600)), SpecJson(Compiled).Contains(TEXT("Succeeded\":true")));
 			TestTrue(TEXT("test rig deleted"), Run(SpecCall(TEXT("editor"), TEXT("DeleteAsset"), { SpecLit(Path), TEXT(R"({"lit":true})") })));
+		});
+	});
+
+	Describe("replacing a link", [this]()
+	{
+		It("names the link SetPin or Connect replaced, and the call that brings it back", [this]()
+		{
+			const FString Path = TEXT("/Game/RqlSpec/CR_RqlSpecRelink_") + FGuid::NewGuid().ToString(EGuidFormats::Digits).Left(12);
+			auto Run = [](const FString& Plan, TSharedPtr<FJsonObject>* Out = nullptr) { return UnrealMcpRqlTools::RunPlan(Plan, true, Out); };
+			auto Set = [&](const FString& Pin, const FString& Value, TSharedPtr<FJsonObject>& Out) { return Run(SpecCall(TEXT("controlRig"), TEXT("SetPin"), { SpecLit(Path), SpecLit(Pin), SpecLit(Value) }), &Out); };
+			auto Connect = [&](const FString& From, const FString& To, TSharedPtr<FJsonObject>& Out) { return Run(SpecCall(TEXT("controlRig"), TEXT("Connect"), { SpecLit(Path), SpecLit(From), SpecLit(To) }), &Out); };
+			auto Says = [this](const TCHAR* What, const TSharedPtr<FJsonObject>& Out, const FString& Text)
+			{
+				const FString Json = SpecJson(Out).Replace(TEXT("\\\""), TEXT("'"));
+				TestTrue(*FString::Printf(TEXT("%s: %s (%s)"), What, *Text, *Json.Left(900)), Json.Contains(TEXT("call-warning")) && Json.Contains(Text));
+			};
+			auto Quiet = [this](const TCHAR* What, const TSharedPtr<FJsonObject>& Out)
+			{
+				TestFalse(*FString::Printf(TEXT("%s: no warning (%s)"), What, *SpecJson(Out).Left(600)), SpecJson(Out).Contains(TEXT("call-warning")));
+			};
+
+			TestTrue(TEXT("rig"), Run(SpecCall(TEXT("controlRig"), TEXT("CreateRig"), { SpecLit(Path) })));
+			UControlRigBlueprint* Rig = SpecAsset<UControlRigBlueprint>(Path);
+			if (!TestNotNull(TEXT("the rig asset"), Rig))
+				return;
+			TestTrue(TEXT("bone"), Run(SpecCall(TEXT("controlRig"), TEXT("AddBone"), { SpecLit(Path), SpecLit(TEXT("Root")), SpecLit(TEXT("")),
+				FString::Printf(TEXT(R"({"list":[%s,%s,%s]})"), *SpecNumber(0), *SpecNumber(0), *SpecNumber(0)) })));
+			for (const TCHAR* Name : { TEXT("Amount"), TEXT("Other") })
+				TestTrue(TEXT("variable"), Run(SpecCall(TEXT("controlRig"), TEXT("AddVariable"), { SpecLit(Path), SpecLit(Name), SpecLit(TEXT("float")), SpecLit(TEXT("0.5")) })));
+			TestTrue(TEXT("pure unit"), Run(SpecCall(TEXT("controlRig"), TEXT("AddUnit"), { SpecLit(Path), SpecLit(TEXT("RigUnit_ToRigSpace_Location")), SpecLit(TEXT("")), SpecLit(TEXT("")), SpecLit(TEXT("ToRig")) })));
+			TSharedPtr<FJsonObject> Out;
+			TestTrue(TEXT("aim"), Run(SpecCall(TEXT("controlRig"), TEXT("AddUnit"), { SpecLit(Path), SpecLit(TEXT("AimItem")),
+				SpecLit(TEXT("Item=Root, Primary.Target=@ToRig.Global, Weight=@Amount")), SpecLit(TEXT("")), SpecLit(TEXT("AimRoot")) }), &Out));
+			Quiet(TEXT("a new node"), Out);
+			URigVMNode* Aim = SpecNode(Rig, TEXT("AimRoot"));
+			URigVMPin* Weight = Aim ? Aim->FindPin(TEXT("Weight")) : nullptr;
+			if (!TestTrue(TEXT("Weight is linked"), Weight && Weight->GetLinkedSourcePins().Num() == 1))
+				return;
+			const FString Getter = Weight->GetLinkedSourcePins()[0]->GetPinPath();
+			const FString Restore = FString::Printf(TEXT("Connect('%s', '%s', 'AimRoot.Weight')"), *Path, *Getter);
+
+			// controlRig | call SetPin("@RIG@", "AimRoot.Weight", "0.8")      a value over a link
+			TestTrue(TEXT("value over a link"), Set(TEXT("AimRoot.Weight"), TEXT("0.8"), Out));
+			Says(TEXT("value over a link"), Out, Restore);
+			Says(TEXT("value over a link"), Out, TEXT("Amount"));
+			TestTrue(*FString::Printf(TEXT("returns the value alone (%s)"), *SpecJson(Out).Left(400)), SpecJson(Out).Contains(TEXT("\"0.8")));
+			TestEqual(TEXT("the link is gone"), Weight->GetLinkedSourcePins().Num(), 0);
+			TestTrue(TEXT("value over a value"), Set(TEXT("AimRoot.Weight"), TEXT("0.7"), Out));
+			Quiet(TEXT("value over a value"), Out);
+
+			// controlRig | call Connect("@RIG@", "<getter>.Value", "AimRoot.Weight")      the restore the warning names
+			TestTrue(TEXT("restored"), Connect(Getter, TEXT("AimRoot.Weight"), Out));
+			Quiet(TEXT("a link over a value"), Out);
+			TestTrue(TEXT("the old source again"), Weight->GetLinkedSourcePins().Num() == 1 && Weight->GetLinkedSourcePins()[0]->GetPinPath() == Getter);
+			TestTrue(TEXT("the same link again"), Connect(Getter, TEXT("AimRoot.Weight"), Out));
+			Quiet(TEXT("the same link again"), Out);
+
+			// controlRig | call SetPin("@RIG@", "AimRoot.Weight", "@Other")      a link over a link
+			TestTrue(TEXT("link over a link"), Set(TEXT("AimRoot.Weight"), TEXT("@Other"), Out));
+			Says(TEXT("link over a link"), Out, Restore);
+
+			// controlRig | call SetPin("@RIG@", "AimRoot.Primary.Target.X", "5")      under a linked struct pin: the link stays and wins
+			TestTrue(TEXT("a member of a linked pin"), Set(TEXT("AimRoot.Primary.Target.X"), TEXT("5"), Out));
+			Says(TEXT("a member of a linked pin"), Out, TEXT("AimRoot.Primary.Target is still linked from ToRig.Global"));
+			// controlRig | call SetPin("@RIG@", "AimRoot.Primary.Target.X", "@Other")      a link there breaks the struct's link
+			TestTrue(TEXT("a link on a member"), Set(TEXT("AimRoot.Primary.Target.X"), TEXT("@Other"), Out));
+			Says(TEXT("a link on a member"), Out, TEXT("'ToRig.Global', 'AimRoot.Primary.Target')"));
+
+			// A variable bound to the pin (the editor's Bind): its getter is injected into the pin and goes with the link.
+			auto Bind = [&]() { return Rig->GetController()->BindPinToVariable(TEXT("AimRoot.Weight"), TEXT("Amount")); };
+			const FString Rebind = FString::Printf(TEXT("SetPin('%s', 'AimRoot.Weight', '@Amount')"), *Path);
+			TestTrue(TEXT("bound"), Bind() && Weight->IsBoundToVariable());
+			TestTrue(TEXT("value over a binding"), Set(TEXT("AimRoot.Weight"), TEXT("0.6"), Out));
+			Says(TEXT("value over a binding"), Out, Rebind);
+			TestFalse(*FString::Printf(TEXT("no Connect from the removed getter (%s)"), *SpecJson(Out).Left(600)), SpecJson(Out).Contains(TEXT("Connect(")));
+			TestFalse(TEXT("the binding is gone"), Weight->IsBoundToVariable());
+			TestTrue(TEXT("bound again"), Bind() && Weight->IsBoundToVariable());
+			TestTrue(TEXT("link over a binding"), Set(TEXT("AimRoot.Weight"), TEXT("@Other"), Out));
+			Says(TEXT("link over a binding"), Out, Rebind);
+			TestTrue(TEXT("the SetPin the warning names"), Set(TEXT("AimRoot.Weight"), TEXT("@Amount"), Out));
+			const URigVMVariableNode* Reads = Weight->GetLinkedSourcePins().Num() == 1 ? Cast<URigVMVariableNode>(Weight->GetLinkedSourcePins()[0]->GetNode()) : nullptr;
+			TestTrue(TEXT("reads Amount again"), Reads && Reads->GetVariableName() == TEXT("Amount"));
+
+			// controlRig | call SetPin("@RIG@", "Mod.ItemToModify", "((Item=(Type=Bone,Name=Root)))")      the linked element's pin goes with the shorter array
+			TestTrue(TEXT("array unit"), Run(SpecCall(TEXT("controlRig"), TEXT("AddUnit"), { SpecLit(Path), SpecLit(TEXT("ModifyTransforms")),
+				SpecLit(TEXT("ItemToModify=((Item=(Type=Bone,Name=Root)),(Item=(Type=Bone,Name=Root))), ItemToModify.1.Transform.Translation.Z=@Amount")), SpecLit(TEXT("")), SpecLit(TEXT("Mod")) }), &Out));
+			TestTrue(TEXT("shorter array"), Set(TEXT("Mod.ItemToModify"), TEXT("((Item=(Type=Bone,Name=Root)))"), Out));
+			Says(TEXT("shorter array"), Out, TEXT("Mod.ItemToModify.1.Transform.Translation.Z was linked from"));
+			Says(TEXT("shorter array"), Out, TEXT("that pin no longer exists"));
+			TestFalse(*FString::Printf(TEXT("no call for a pin that is gone (%s)"), *SpecJson(Out).Left(600)), SpecJson(Out).Contains(TEXT("Connect(")));
+
+			// controlRig | call Connect("@RIG@", "<Forwards Solve>.ExecuteContext", "Second.ExecuteContext")      AimRoot no longer runs
+			TestTrue(TEXT("second"), Run(SpecCall(TEXT("controlRig"), TEXT("AddUnit"), { SpecLit(Path), SpecLit(TEXT("AimItem")), SpecLit(TEXT("Item=Root")), SpecLit(TEXT("")), SpecLit(TEXT("Second")) }), &Out));
+			Quiet(TEXT("a node at the end"), Out);
+			URigVMNode* Solve = UnrealAIControlRigGraph::FindForwardsSolve(Rig->GetModel());
+			const URigVMPin* Start = Solve ? UnrealAIControlRigGraph::ExecuteOutput(Solve) : nullptr;
+			URigVMNode* SecondNode = SpecNode(Rig, TEXT("Second"));
+			if (TestTrue(TEXT("execute pins"), Start && SecondNode))
+			{
+				const FString AimExecute = UnrealAIControlRigGraph::ExecuteInput(Aim)->GetPinPath();
+				const FString SecondExecute = UnrealAIControlRigGraph::ExecuteInput(SecondNode)->GetPinPath();
+				Rig->GetController()->BreakAllLinks(SecondExecute, /*bAsInput*/ true); // out of the chain: the engine refuses a link to a node later in it
+				TestTrue(TEXT("execute link replaced"), Connect(Start->GetPinPath(), SecondExecute, Out));
+				Says(TEXT("execute link replaced"), Out, FString::Printf(TEXT("Connect('%s', '%s', '%s')"), *Path, *Start->GetPinPath(), *AimExecute));
+			}
+			TestTrue(TEXT("rig deleted"), Run(SpecCall(TEXT("editor"), TEXT("DeleteAsset"), { SpecLit(Path), TEXT(R"({"lit":true})") })));
 		});
 	});
 
