@@ -476,6 +476,29 @@ void FUnrealAIControlRigSpec::Define()
 			TestTrue(TEXT("a link on a member"), Set(TEXT("AimRoot.Primary.Target.X"), TEXT("@Other"), Out));
 			Says(TEXT("a link on a member"), Out, TEXT("'ToRig.Global', 'AimRoot.Primary.Target')"));
 
+			// A variable bound to the pin (the editor's Bind): its getter is injected into the pin and goes with the link.
+			auto Bind = [&]() { return Rig->GetController()->BindPinToVariable(TEXT("AimRoot.Weight"), TEXT("Amount")); };
+			const FString Rebind = FString::Printf(TEXT("SetPin('%s', 'AimRoot.Weight', '@Amount')"), *Path);
+			TestTrue(TEXT("bound"), Bind() && Weight->IsBoundToVariable());
+			TestTrue(TEXT("value over a binding"), Set(TEXT("AimRoot.Weight"), TEXT("0.6"), Out));
+			Says(TEXT("value over a binding"), Out, Rebind);
+			TestFalse(*FString::Printf(TEXT("no Connect from the removed getter (%s)"), *SpecJson(Out).Left(600)), SpecJson(Out).Contains(TEXT("Connect(")));
+			TestFalse(TEXT("the binding is gone"), Weight->IsBoundToVariable());
+			TestTrue(TEXT("bound again"), Bind() && Weight->IsBoundToVariable());
+			TestTrue(TEXT("link over a binding"), Set(TEXT("AimRoot.Weight"), TEXT("@Other"), Out));
+			Says(TEXT("link over a binding"), Out, Rebind);
+			TestTrue(TEXT("the SetPin the warning names"), Set(TEXT("AimRoot.Weight"), TEXT("@Amount"), Out));
+			const URigVMVariableNode* Reads = Weight->GetLinkedSourcePins().Num() == 1 ? Cast<URigVMVariableNode>(Weight->GetLinkedSourcePins()[0]->GetNode()) : nullptr;
+			TestTrue(TEXT("reads Amount again"), Reads && Reads->GetVariableName() == TEXT("Amount"));
+
+			// controlRig | call SetPin("@RIG@", "Mod.ItemToModify", "((Item=(Type=Bone,Name=Root)))")      the linked element's pin goes with the shorter array
+			TestTrue(TEXT("array unit"), Run(SpecCall(TEXT("controlRig"), TEXT("AddUnit"), { SpecLit(Path), SpecLit(TEXT("ModifyTransforms")),
+				SpecLit(TEXT("ItemToModify=((Item=(Type=Bone,Name=Root)),(Item=(Type=Bone,Name=Root))), ItemToModify.1.Transform.Translation.Z=@Amount")), SpecLit(TEXT("")), SpecLit(TEXT("Mod")) }), &Out));
+			TestTrue(TEXT("shorter array"), Set(TEXT("Mod.ItemToModify"), TEXT("((Item=(Type=Bone,Name=Root)))"), Out));
+			Says(TEXT("shorter array"), Out, TEXT("Mod.ItemToModify.1.Transform.Translation.Z was linked from"));
+			Says(TEXT("shorter array"), Out, TEXT("that pin no longer exists"));
+			TestFalse(*FString::Printf(TEXT("no call for a pin that is gone (%s)"), *SpecJson(Out).Left(600)), SpecJson(Out).Contains(TEXT("Connect(")));
+
 			// controlRig | call Connect("@RIG@", "<Forwards Solve>.ExecuteContext", "Second.ExecuteContext")      AimRoot no longer runs
 			TestTrue(TEXT("second"), Run(SpecCall(TEXT("controlRig"), TEXT("AddUnit"), { SpecLit(Path), SpecLit(TEXT("AimItem")), SpecLit(TEXT("Item=Root")), SpecLit(TEXT("")), SpecLit(TEXT("Second")) }), &Out));
 			Quiet(TEXT("a node at the end"), Out);
