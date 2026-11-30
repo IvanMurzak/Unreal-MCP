@@ -385,8 +385,9 @@ the game inside the call (`UnrealMcpRqlPlay.h`):
   without it the call draws nothing. Like `screenshot-game-view` it needs an editor that renders (not `-nullrhi`), has no
   UMG widgets (Slate draws those) and is at most 2048 px per side. At most 600 images per call, and drawing counts
   against the 25 s. The folders are never cleaned up.
-- A paused session gets no hardware mouse input (movement, buttons, wheel): the paused game consumes none, so whatever the
-  mouse did between two calls would land in the next `AdvancePlay` and turn the camera. This holds from the moment an agent
+- A paused session gets no hardware mouse input (movement, buttons, wheel): what arrives in the editor
+  frame a play operation runs in would be acted on in its first frame and turn the camera (after a long call, all the mouse
+  did while the editor was blocked). This holds from the moment an agent
   pauses the session (`StartPlay()`, `editor | set IsPaused = true`) or advances a paused one; resumed, or started with
   `StartPlay(false)`, the game gets the mouse. Keys the play operations hold (`MouseX=1`, `LeftMouseButton`) always reach it.
   The hardware keyboard and gamepad are not filtered, nor is a game that asks for the cursor's position.

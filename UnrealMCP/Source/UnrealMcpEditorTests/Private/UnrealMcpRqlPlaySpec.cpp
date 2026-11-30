@@ -17,11 +17,15 @@
 #include "GameFramework/PlayerInput.h"
 #include "GameFramework/WorldSettings.h"
 #include "GenericPlatform/GenericPlatformInputDeviceMapper.h"
+#include "Framework/Application/SlateApplication.h"
 #include "HAL/FileManager.h"
 #include "ImageUtils.h"
 #include "InputCoreTypes.h"
 #include "Misc/App.h"
 #include "Misc/EngineVersionComparison.h"
+#if !UE_VERSION_OLDER_THAN(5, 6, 0)
+#include "InputKeyEventArgs.h"
+#endif
 #include "Misc/Paths.h"
 #include "RHIGlobals.h"
 #include "UnrealClient.h"
@@ -95,8 +99,12 @@ BEGIN_DEFINE_SPEC(FUnrealMcpRqlPlaySpec, "UnrealMcp.Tools.Rql.Play",
 	void PressMouse(EInputEvent Event)
 	{
 		UGameViewportClient* Client = GameViewport();
-		Client->InputKey(FInputKeyEventArgs(Client->Viewport, IPlatformInputDeviceMapper::Get().GetDefaultInputDevice(), EKeys::LeftMouseButton, Event,
-			1.f, /*bIsTouchEvent*/ false, /*Timestamp*/ 0));
+		const FInputDeviceId Device = IPlatformInputDeviceMapper::Get().GetDefaultInputDevice();
+#if UE_VERSION_OLDER_THAN(5, 6, 0)
+		Client->InputKey(FInputKeyEventArgs(Client->Viewport, Device, EKeys::LeftMouseButton, Event, 1.f, /*bIsTouchEvent*/ false));
+#else
+		Client->InputKey(FInputKeyEventArgs(Client->Viewport, Device, EKeys::LeftMouseButton, Event, 1.f, /*bIsTouchEvent*/ false, /*Timestamp*/ 0));
+#endif
 	}
 
 	void RestoreWorld()
@@ -456,6 +464,13 @@ void FUnrealMcpRqlPlaySpec::Define()
 			TestEqual(TEXT("nothing simulated"), UnrealMcpRql::ReadPlayState().Time, Before);
 
 			const bool bRenders = FApp::CanEverRender() && !GUsingNullRHI;
+			if (bRenders)
+			{
+				// Started in this frame: the view gets its size when Slate lays it out.
+				TestFalse(TEXT("a view without a size is refused"), UnrealMcpRql::AdvancePlayAndRead(0.0, 10, TEXT(""), State, Error, 5));
+				TestTrue(*FString::Printf(TEXT("says to use another call (%s)"), *Error), Error.Contains(TEXT("separate tool calls")));
+				FSlateApplication::Get().Tick();
+			}
 			const TSharedPtr<FJsonObject> Call = PlayCall(TEXT("AdvancePlay"), TEXT(R"({"lit":0},{"lit":10},{"lit":"W"},{"lit":4})"));
 			if (!bRenders)
 			{

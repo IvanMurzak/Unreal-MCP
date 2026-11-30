@@ -35,7 +35,10 @@
 #include "Misc/Paths.h"
 #include "Modules/ModuleManager.h"
 #include "PlayInEditorDataTypes.h"
+#include "RenderCommandFence.h"
+#include "RenderingThread.h"
 #include "RHIGlobals.h"
+#include "SceneInterface.h"
 #include "Tickable.h"
 #include "UnrealClient.h"
 #include "UObject/UnrealType.h"
@@ -111,8 +114,9 @@ namespace UnrealMcpRqlPlayLocal
 	}
 
 	/**
-	 * Whether a mouse event the game viewport got from the hardware is kept from the game: a debug-paused world consumes no
-	 * input until its next frame, so it would all land at once in the next AdvancePlay. The release of a button the game saw
+	 * Whether a mouse event the game viewport got from the hardware is kept from the game. The editor's frames of a paused
+	 * session consume mouse input without acting on it, but what arrives in the editor frame a play operation runs in (after
+	 * a long call that blocked the editor: all the mouse did meanwhile) is acted on in the first advanced frame. The release of a button the game saw
 	 * pressed before the pause still arrives, or the button would stay down.
 	 */
 	bool DropsMouseInput(const UGameViewportClient& Client, const FInputKeyEventArgs& Args)
@@ -176,8 +180,11 @@ namespace UnrealMcpRqlPlayLocal
 				OutError = FString::Printf(TEXT("%d images is too many for one call (at most %d): save fewer frames or advance in several calls"), TotalFrames / InEvery, MaxFiles);
 			else if (InEvery > 0 && (!FApp::CanEverRender() || GUsingNullRHI))
 				OutError = TEXT("SaveEvery needs an editor that renders: this one runs with the null RHI (-nullrhi); restart it windowed or with -RenderOffscreen");
-			else if (InEvery > 0 && PlayWorld() && !GameViewport(PlayWorld()))
+			else if (InEvery > 0 && UnrealMcpRql::PlayWorld() && !GameViewport(UnrealMcpRql::PlayWorld()))
 				OutError = TEXT("SaveEvery needs a game viewport, and the session has none (Simulate In Editor)");
+			else if (InEvery > 0 && UnrealMcpRql::PlayWorld() && GameViewport(UnrealMcpRql::PlayWorld())->GetSizeXY().GetMin() <= 0)
+				OutError = TEXT("the game view has no size yet: it gets one on the editor's next frame, so call StartPlay and AdvancePlay with SaveEvery in "
+					"separate tool calls (or its tab is not shown)");
 			else
 			{
 				Every = InEvery;
@@ -187,6 +194,19 @@ namespace UnrealMcpRqlPlayLocal
 		}
 
 		bool IsActive() const { return Every > 0; }
+
+		/**
+		 * Before a frame's tick: the engine loop's start of a frame for the scene, which takes the primitives' transforms as
+		 * their previous ones. Without it every drawn frame would see the motion of none or of all frames of the call, and
+		 * motion blur and temporal anti-aliasing would smear what moves.
+		 */
+		static void BeforeTick(const UWorld* World)
+		{
+			if (FSceneInterface* Scene = World->Scene)
+			{
+				ENQUEUE_RENDER_COMMAND(UnrealMcpPlayStartFrame)([Scene](FRHICommandListImmediate&) { Scene->StartFrame(); });
+			}
+		}
 
 		/** After a frame's tick, in the play world's context and before it is paused again (a paused view is drawn differently). */
 		bool AfterTick(UWorld* World, float Delta, FString& OutError)
@@ -199,6 +219,9 @@ namespace UnrealMcpRqlPlayLocal
 			}
 			World->SendAllEndOfFrameUpdates();
 			Viewport->Draw();
+			// As the engine loop's end of a frame: the renderer stays at most one frame behind, or it would queue the whole call.
+			DrawnFrame.Wait();
+			DrawnFrame.BeginFence();
 			// Texture streaming, which the editor runs once a frame: the drawn view asked for its mips.
 			IStreamingManager::Get().Tick(Delta);
 			return ++Frame % Every != 0 || Save(Viewport, OutError);
@@ -210,8 +233,8 @@ namespace UnrealMcpRqlPlayLocal
 			while (Writes.Num() > 0)
 				WaitForOldest();
 			if (Saved > 0)
-				OutSaved = FString::Printf(TEXT("Saved %d game view image(s), one per %d frame(s), %dx%d: %s%s"), Saved, Every, Size.X, Size.Y, *File(Every),
-					Saved > 1 ? *FString::Printf(TEXT(" .. %s"), *FPaths::GetCleanFilename(File(Saved * Every))) : TEXT(""));
+				OutSaved = FString::Printf(TEXT("Saved %d game view image(s), one per %d frame(s), %dx%d: %s%s"), Saved, Every, Size.X, Size.Y, *FirstSaved,
+					Saved > 1 ? *FString::Printf(TEXT(" .. %s"), *FPaths::GetCleanFilename(LastSaved)) : TEXT(""));
 			if (FailedFile.IsEmpty())
 				return true;
 			OutError = FString::Printf(TEXT("could not write %s (is the disk full?)"), *FailedFile);
@@ -238,13 +261,11 @@ namespace UnrealMcpRqlPlayLocal
 			return Client ? Client->Viewport : nullptr;
 		}
 
-		FString File(int32 FrameNumber) const { return Folder / FString::Printf(TEXT("frame_%04d.png"), FrameNumber); }
-
 		bool Save(FViewport* Viewport, FString& OutError)
 		{
-			FIntPoint Source = Viewport->GetSizeXY();
+			const FIntPoint Source = Viewport->GetSizeXY();
 			TArray<FColor> Pixels;
-			if (Source.X <= 0 || Source.Y <= 0 || !Viewport->ReadPixels(Pixels, FReadSurfaceDataFlags(), FIntRect(FIntPoint::ZeroValue, Source)))
+			if (Source.GetMin() <= 0 || !Viewport->ReadPixels(Pixels, FReadSurfaceDataFlags(), FIntRect(FIntPoint::ZeroValue, Source)))
 			{
 				OutError = TEXT("the game view could not be read");
 				return false;
@@ -260,7 +281,7 @@ namespace UnrealMcpRqlPlayLocal
 			while (Writes.Num() >= MaxPending)
 				WaitForOldest();
 			FWrite& Write = Writes.AddDefaulted_GetRef();
-			Write.File = File(Frame);
+			Write.File = Folder / FString::Printf(TEXT("frame_%04d.png"), Frame);
 			Write.Done = Async(EAsyncExecution::ThreadPool, [Pixels = MoveTemp(Pixels), Source, Target = Size, Path = Write.File]() mutable
 			{
 				for (FColor& Pixel : Pixels)
@@ -282,7 +303,11 @@ namespace UnrealMcpRqlPlayLocal
 		void WaitForOldest()
 		{
 			if (Writes[0].Done.Get())
-				++Saved;
+			{
+				LastSaved = Writes[0].File;
+				if (++Saved == 1)
+					FirstSaved = LastSaved;
+			}
 			else if (FailedFile.IsEmpty())
 				FailedFile = Writes[0].File;
 			Writes.RemoveAt(0);
@@ -293,8 +318,11 @@ namespace UnrealMcpRqlPlayLocal
 		int32 Saved = 0;
 		FIntPoint Size = FIntPoint::ZeroValue;
 		FString Folder;
+		FString FirstSaved;
+		FString LastSaved;
 		FString FailedFile;
 		TArray<FWrite> Writes;
+		FRenderCommandFence DrawnFrame;
 	};
 
 	/** UnrealMcpRql::AdvancePlay, drawing and saving the game view with @p Saver (null: no frame is drawn). */
@@ -453,6 +481,8 @@ bool UnrealMcpRqlPlayLocal::AdvanceFrames(int32 Frames, TFunctionRef<void(APlaye
 		++GFrameCounter;
 		UWorld* EditorGWorld = SetPlayInEditorWorld(World);
 		World->bDebugPauseExecution = false;
+		if (Saver)
+			Saver->BeforeTick(World);
 		BeforeFrame(World->GetFirstPlayerController(), Frame);
 		World->Tick(LEVELTICK_All, Delta);
 		// Paused during the frame (a Blueprint breakpoint, the pause command): it stays paused and the call stops there.

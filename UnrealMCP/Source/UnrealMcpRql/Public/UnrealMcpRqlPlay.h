@@ -139,7 +139,7 @@ namespace UnrealMcpRql
 
 	/**
 	 * Pause or resume the running session, as the toolbar does. While a session paused this way (or stepped by AdvancePlay
-	 * while paused) is paused, the game gets no hardware mouse input: it would all land in the next advanced frame.
+	 * while paused) is paused, the game gets no hardware mouse input: some of it would land in the next advanced frame.
 	 */
 	void PausePlay(bool bPaused);
 
