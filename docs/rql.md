@@ -390,7 +390,8 @@ the game inside the call (`UnrealMcpRqlPlay.h`):
   did while the editor was blocked). This holds from the moment an agent
   pauses the session (`StartPlay()`, `editor | set IsPaused = true`) or advances a paused one; resumed, or started with
   `StartPlay(false)`, the game gets the mouse. Keys the play operations hold (`MouseX=1`, `LeftMouseButton`) always reach it.
-  The hardware keyboard and gamepad are not filtered, nor is a game that asks for the cursor's position.
+  Not filtered: the hardware keyboard and gamepad, touches a
+  project makes of the mouse, and a game that asks for the cursor's position.
 - `editor | call StopPlay()` ends the session now.
 - `editor.PlayState` (and every play operation's result, `FUnrealMcpPlayState`): `Playing`, `Paused`, `Time` (game
   seconds), `FramesAdvanced`, `Pawn`, `PawnClass`, `Location`, `Rotation`, `ControlRotation`, `Velocity`, `Speed`,

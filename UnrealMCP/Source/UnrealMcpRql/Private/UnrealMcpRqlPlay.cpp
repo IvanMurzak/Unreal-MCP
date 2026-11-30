@@ -172,25 +172,26 @@ namespace UnrealMcpRqlPlayLocal
 		/** @p TotalFrames: how many frames the call will run. False + the reason when it cannot save @p InEvery of them. */
 		bool Begin(int32 InEvery, int32 TotalFrames, FString& OutError)
 		{
+			if (InEvery == 0)
+				return true;
+			const UWorld* World = UnrealMcpRql::PlayWorld(); // null: the advance itself reports it
+			const FViewport* Viewport = World ? GameViewport(World) : nullptr;
 			if (InEvery < 0)
 				OutError = TEXT("SaveEvery cannot be negative");
 			else if (InEvery > TotalFrames)
 				OutError = FString::Printf(TEXT("SaveEvery is %d but the call runs %d frame(s): no frame would be saved"), InEvery, TotalFrames);
-			else if (InEvery > 0 && TotalFrames / InEvery > MaxFiles)
+			else if (TotalFrames / InEvery > MaxFiles)
 				OutError = FString::Printf(TEXT("%d images is too many for one call (at most %d): save fewer frames or advance in several calls"), TotalFrames / InEvery, MaxFiles);
-			else if (InEvery > 0 && (!FApp::CanEverRender() || GUsingNullRHI))
+			else if (!FApp::CanEverRender() || GUsingNullRHI)
 				OutError = TEXT("SaveEvery needs an editor that renders: this one runs with the null RHI (-nullrhi); restart it windowed or with -RenderOffscreen");
-			else if (InEvery > 0 && UnrealMcpRql::PlayWorld() && !GameViewport(UnrealMcpRql::PlayWorld()))
+			else if (World && !Viewport)
 				OutError = TEXT("SaveEvery needs a game viewport, and the session has none (Simulate In Editor)");
-			else if (InEvery > 0 && UnrealMcpRql::PlayWorld() && GameViewport(UnrealMcpRql::PlayWorld())->GetSizeXY().GetMin() <= 0)
+			else if (Viewport && Viewport->GetSizeXY().GetMin() <= 0)
 				OutError = TEXT("the game view has no size yet: it gets one on the editor's next frame, so call StartPlay and AdvancePlay with SaveEvery in "
 					"separate tool calls (or its tab is not shown)");
 			else
-			{
 				Every = InEvery;
-				return true;
-			}
-			return false;
+			return Every > 0;
 		}
 
 		bool IsActive() const { return Every > 0; }
