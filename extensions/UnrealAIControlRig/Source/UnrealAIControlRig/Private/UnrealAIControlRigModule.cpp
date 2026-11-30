@@ -212,6 +212,9 @@ unreal.asset("/Game/Rigs/CR_LookAt") | call Compile()
   output; an item pin takes an element name (`"head"`, `"Control:Target"`); vectors `"(0, 1, 0)"`, rotators
   `"(pitch, yaw, roll)"`, colours `"(r, g, b, a)"`; enums by name (`"Direction"`); otherwise the pin's text form as the
   `Nodes` member prints it.
+- `SetPin` / `Connect` on a pin that is linked replaces the link, and the answer's `call-warning` names it: the old source pin (a
+  getter by its node name, so several `Get X` nodes are told apart) and the `Connect` call that brings it back. Links that stay and
+  override a value (on the struct pin or a member of it) are named too.
 - Spaces: units work in rig (component) space. A world location from the game goes through
   `RigUnit_ToRigSpace_Location` (From World); AddLookAt does that for `"@Var"` targets.
 - Full Body IK (`PBIK`) is in the engine plugin FullBodyIK, which projects enable themselves.
@@ -258,12 +261,29 @@ controlRig | call AddUnit("/Game/Rigs/CR_Feet", "MathFloatMin", "A=@SmoothL.Resu
 controlRig | call AddUnit("/Game/Rigs/CR_Feet", "ModifyTransforms", "ItemToModify=((Item=(Type=Bone,Name=pelvis))), ItemToModify.0.Transform.Translation.Z=@Lowest.Result, Mode=AdditiveGlobal", "", "ShiftPelvis")
 controlRig | call AddUnit("/Game/Rigs/CR_Feet", "ModifyTransforms", "ItemToModify=((Item=(Type=Bone,Name=ik_foot_l))), ItemToModify.0.Transform.Translation.Z=@SmoothL.Result, Mode=AdditiveGlobal", "", "ShiftL")
 controlRig | call AddUnit("/Game/Rigs/CR_Feet", "GetTransform", "Item=ik_foot_l", "", "GoalL")
-controlRig | call AddUnit("/Game/Rigs/CR_Feet", "PBIK", "Root=pelvis, Effectors=((Bone=foot_l),(Bone=foot_r)), Effectors.0.Transform=@GoalL.Transform, Effectors.1.Transform=@GoalR.Transform", "", "Solve")      one node, after both twins
+controlRig | call AddUnit("/Game/Rigs/CR_Feet", "PBIK", "Root=pelvis, Effectors=((Bone=foot_l),(Bone=foot_r)), Effectors.0.Transform=@GoalL.Transform, Effectors.1.Transform=@GoalR.Transform, Settings.RootBehavior=PinToInput, Settings.Iterations=80", "", "Solve")      one node, after both twins
 controlRig | call AddToAnimBlueprint("<abp>", "/Game/Rigs/CR_Feet")
 ```
 
 - `ModifyTransforms` with `AdditiveGlobal`, not `OffsetTransformForItem`: an offset works along the bone's own axes, and the pelvis
   and foot bones are rotated, so it moves them sideways. The solver reads a second `GetTransform` (GoalL), which runs after the shift.
+- `Settings.RootBehavior=PinToInput`, not PBIK's default `PrePull`, nor `Free`: those leave the pelvis to the solver, and with two
+  foot effectors every step rolls it and the body above it. Walking on flat ground, the mannequin's head rolls 2.7 degrees peak to
+  peak in the animation and with PinToInput, 7.9 with PrePull, 7.2 with Free; the template's CR_Mannequin_FootIK is PinToInput too.
+  A pinned pelvis keeps the animation's motion, so only `ShiftPelvis` lowers it to the lower foot: keep it. It also needs more
+  iterations: with the default 20 the walking feet miss their goals by up to 3 cm, with 80 by 0.5 cm.
+- A body that twists on every turn with the rig's `Alpha` at 0 too is the Anim Blueprint: the UE 5.7 Third Person template's
+  `ABP_Unarmed` feeds its locomotion blend space `Direction` = Calculate Direction clamped to -45..45 while the character orients its
+  rotation to movement, so every turn plays the strafe diagonals (hip yaw 54 degrees peak to peak on left-right reversals,
+  27 with the input at 0). On a character that orients to movement make it 0: the Select's Option 1 (Option 0, the raw direction, is the
+  strafing case). Each line must match one node (the template has one; check an edited Anim Blueprint first):
+
+```
+unreal.asset("<abp>") | get EventGraph | get Nodes | where Title == "Clamp (Float)" | call Destroy()
+unreal.asset("<abp>") | get EventGraph | get Nodes | where Title == "Select" | call SetPinDefault("Option 1", "0.0")
+unreal.asset("<abp>") | call Compile()
+```
+
 - Not `TwoBoneIKSimplePerItem` with its defaults: the feet land, but the legs turn about 170 degrees around themselves, which
   foot heights do not show. Check a solved leg against the animation: `get_socket_transform` of `thigh_l`, `calf_l` with the rig's
   solver on and off; a screenshot shows it too.
