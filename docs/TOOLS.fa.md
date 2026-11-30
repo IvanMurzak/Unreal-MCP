@@ -67,7 +67,7 @@
 | --- | --- |
 | `console-run-command` | اجرای یک دستور کنسول / CVar |
 
-لاگ‌ها، وضعیت PIE و انتخاب از طریق RQL در دسترس‌اند: `console | where Verbosity == "Error"`، `editor | set IsPlaying = true`، `editor | set Selection = [...]`. تست بازی، بازی را درون همان فراخوانی شبیه‌سازی می‌کند (قطعی و مستقل از tick شدن ویرایشگر بین فراخوانی‌ها): `editor | call StartPlay()`، `editor | call AdvancePlay(1.5, 0, "W, LeftShift")` (کلیدها را 1.5 ثانیه نگه می‌دارد و موقعیت و سرعت pawn، میزان جابه‌جایی آن در این فراخوانی، حالت حرکت و mapping context های اعمال‌شده را برمی‌گرداند)، `editor | call StopPlay()`؛ افزونه Enhanced Input هم `enhancedInput | call InjectInput(action, value, seconds)` را اضافه می‌کند ([docs/rql.md](rql.md#play-testing)).
+لاگ‌ها، وضعیت PIE و انتخاب از طریق RQL در دسترس‌اند: `console | where Verbosity == "Error"`، `editor | set IsPlaying = true`، `editor | set Selection = [...]`. تست بازی، بازی را درون همان فراخوانی شبیه‌سازی می‌کند (قطعی و مستقل از tick شدن ویرایشگر بین فراخوانی‌ها): `editor | call StartPlay()`، `editor | call AdvancePlay(1.5, 0, "W, LeftShift")` (کلیدها را 1.5 ثانیه نگه می‌دارد و موقعیت و سرعت pawn، میزان جابه‌جایی آن در این فراخوانی، حالت حرکت و mapping context های اعمال‌شده را برمی‌گرداند؛ آرگومان چهارم نمای بازی را هر چند فریم یک بار ذخیره می‌کند)، `editor | call StopPlay()`؛ افزونه Enhanced Input هم `enhancedInput | call InjectInput(action, value, seconds)` را اضافه می‌کند ([docs/rql.md](rql.md#play-testing)).
 
 </details>
 
@@ -163,7 +163,7 @@ unreal-mcp-cli install-extension com.ivanmurzak.unreal-ai-gas "<UEProject>"
 
 <div dir="rtl">
 
-افزونه‌ها به Unreal Engine 5.7+ (Mesh Terrain, Mesh Terrain Water 5.8+)، Unreal MCP 0.26.0+ (ControlRig 0.28.0+، EnhancedInput 0.29.0+، MeshTerrain, MeshTerrainWater 0.31.3+) در همان پروژه و یک toolchain برای C++ نیاز دارند: نسخه‌ها به صورت سورس منتشر می‌شوند و برای پروژه شما کامپایل می‌شوند (در باز شدن بعدی ویرایشگر، یا همین حالا با `--build`). شناسه نصب `com.ivanmurzak.unreal-ai-<id>` است که `<id>` آن از جدول زیر می‌آید. گزینه‌های نصب (`--version`، `--build`، `--source` آفلاین): [نصب یک افزونه در پروژه](EXTENSIONS.md#installing-an-extension-into-a-project).
+افزونه‌ها به Unreal Engine 5.7+ (Mesh Terrain, Mesh Terrain Water 5.8+)، Unreal MCP 0.26.0+ (ControlRig، Landscape، MeshTerrain، MeshTerrainWater 0.34.0+، EnhancedInput 0.29.0+) در همان پروژه و یک toolchain برای C++ نیاز دارند: نسخه‌ها به صورت سورس منتشر می‌شوند و برای پروژه شما کامپایل می‌شوند (در باز شدن بعدی ویرایشگر، یا همین حالا با `--build`). شناسه نصب `com.ivanmurzak.unreal-ai-<id>` است که `<id>` آن از جدول زیر می‌آید. گزینه‌های نصب (`--version`، `--build`، `--source` آفلاین): [نصب یک افزونه در پروژه](EXTENSIONS.md#installing-an-extension-into-a-project).
 
 | افزونه (شناسه) | توضیح |
 | --- | --- |

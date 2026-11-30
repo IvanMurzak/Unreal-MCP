@@ -137,6 +137,12 @@ namespace UnrealMcpRql
 	 */
 	UNREALMCPRQL_API bool StartPlay(bool bPaused, FString& OutError, TArray<FString>* OutNotes = nullptr);
 
+	/**
+	 * Pause or resume the running session, as the toolbar does. While a session paused this way (or stepped by AdvancePlay
+	 * while paused) is paused, the game gets no hardware mouse input: some of it would land in the next advanced frame.
+	 */
+	void PausePlay(bool bPaused);
+
 	/** End the running session now; false + the reason when none runs. */
 	UNREALMCPRQL_API bool StopPlay(FString& OutError);
 
@@ -181,7 +187,9 @@ namespace UnrealMcpRql
 
 	/**
 	 * AdvancePlayWithKeys, then the state it left: FramesAdvanced, how far the pawn moved (Moved, MeasuredVelocity, Turned)
-	 * and, in Notes, the key notes and held input the pawn did not respond to.
+	 * and, in Notes, the key notes and held input the pawn did not respond to. @p SaveEvery > 0 draws the game view after every
+	 * frame and saves each SaveEvery-th one as a PNG (Saved/UnrealMCP/PlayFrames/<time>/frame_0010.png, listed in Notes).
 	 */
-	UNREALMCPRQL_API bool AdvancePlayAndRead(double Seconds, int32 Frames, const FString& Keys, FUnrealMcpPlayState& OutState, FString& OutError);
+	UNREALMCPRQL_API bool AdvancePlayAndRead(double Seconds, int32 Frames, const FString& Keys, FUnrealMcpPlayState& OutState, FString& OutError,
+		int32 SaveEvery = 0);
 }

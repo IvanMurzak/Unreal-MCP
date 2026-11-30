@@ -65,7 +65,7 @@
 | --- | --- |
 | `console-run-command` | 运行控制台命令 / CVar |
 
-日志、PIE 状态和选择都通过 RQL 处理：`console | where Verbosity == "Error"`、`editor | set IsPlaying = true`、`editor | set Selection = [...]`。试玩测试在调用内部模拟游戏（结果确定，不受编辑器在两次调用之间 tick 的影响）：`editor | call StartPlay()`、`editor | call AdvancePlay(1.5, 0, "W, LeftShift")`（按住按键 1.5 秒，返回 pawn 的位置、速度、本次调用使它移动的距离、移动模式和已应用的映射上下文）、`editor | call StopPlay()`；Enhanced Input 扩展还添加了 `enhancedInput | call InjectInput(action, value, seconds)`（[docs/rql.md](rql.md#play-testing)）。
+日志、PIE 状态和选择都通过 RQL 处理：`console | where Verbosity == "Error"`、`editor | set IsPlaying = true`、`editor | set Selection = [...]`。试玩测试在调用内部模拟游戏（结果确定，不受编辑器在两次调用之间 tick 的影响）：`editor | call StartPlay()`、`editor | call AdvancePlay(1.5, 0, "W, LeftShift")`（按住按键 1.5 秒，返回 pawn 的位置、速度、本次调用使它移动的距离、移动模式和已应用的映射上下文；第四个参数指定每隔多少帧保存一次游戏画面）、`editor | call StopPlay()`；Enhanced Input 扩展还添加了 `enhancedInput | call InjectInput(action, value, seconds)`（[docs/rql.md](rql.md#play-testing)）。
 
 </details>
 
@@ -157,7 +157,7 @@
 unreal-mcp-cli install-extension com.ivanmurzak.unreal-ai-gas "<UEProject>"
 ```
 
-扩展需要 Unreal Engine 5.7+（Mesh Terrain 与 Mesh Terrain Water 需 5.8+）、同一项目中的 Unreal MCP 0.26.0+（ControlRig 0.28.0+、EnhancedInput 0.29.0+、MeshTerrain、MeshTerrainWater 0.31.3+） 以及 C++ 工具链：发布包以源码形式提供，并为你的项目编译（在下次打开编辑器时，或使用 `--build` 立即编译）。安装 id 为 `com.ivanmurzak.unreal-ai-<id>`，其中 id 取自下表。安装选项（`--version`、`--build`、离线 `--source`）：[Installing an extension into a project](EXTENSIONS.md#installing-an-extension-into-a-project)。
+扩展需要 Unreal Engine 5.7+（Mesh Terrain 与 Mesh Terrain Water 需 5.8+）、同一项目中的 Unreal MCP 0.26.0+（ControlRig、Landscape、MeshTerrain、MeshTerrainWater 0.34.0+、EnhancedInput 0.29.0+） 以及 C++ 工具链：发布包以源码形式提供，并为你的项目编译（在下次打开编辑器时，或使用 `--build` 立即编译）。安装 id 为 `com.ivanmurzak.unreal-ai-<id>`，其中 id 取自下表。安装选项（`--version`、`--build`、离线 `--source`）：[Installing an extension into a project](EXTENSIONS.md#installing-an-extension-into-a-project)。
 
 | 扩展（id） | 说明 |
 | --- | --- |

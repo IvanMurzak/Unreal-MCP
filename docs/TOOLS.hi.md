@@ -65,7 +65,7 @@ Reflected properties के अलावा RQL इन तक भी पहु�
 | --- | --- |
 | `console-run-command` | Console command / CVar चलाता है |
 
-Logs, PIE state और selection RQL से मिलते हैं: `console | where Verbosity == "Error"`, `editor | set IsPlaying = true`, `editor | set Selection = [...]`। Play testing game को call के अंदर ही simulate करता है (deterministic, calls के बीच editor के tick होने से स्वतंत्र): `editor | call StartPlay()`, `editor | call AdvancePlay(1.5, 0, "W, LeftShift")` (keys को 1.5 s तक दबाए रखता है, और pawn की location, velocity, call में वह कितना चला, movement mode और लागू mapping contexts लौटाता है), `editor | call StopPlay()`; Enhanced Input extension `enhancedInput | call InjectInput(action, value, seconds)` जोड़ता है ([docs/rql.md](rql.md#play-testing))।
+Logs, PIE state और selection RQL से मिलते हैं: `console | where Verbosity == "Error"`, `editor | set IsPlaying = true`, `editor | set Selection = [...]`। Play testing game को call के अंदर ही simulate करता है (deterministic, calls के बीच editor के tick होने से स्वतंत्र): `editor | call StartPlay()`, `editor | call AdvancePlay(1.5, 0, "W, LeftShift")` (keys को 1.5 s तक दबाए रखता है, और pawn की location, velocity, call में वह कितना चला, movement mode और लागू mapping contexts लौटाता है; चौथा argument हर उतने frames पर game view save करता है), `editor | call StopPlay()`; Enhanced Input extension `enhancedInput | call InjectInput(action, value, seconds)` जोड़ता है ([docs/rql.md](rql.md#play-testing))।
 
 </details>
 
@@ -157,7 +157,7 @@ Captures base64 **PNG को MCP image content के रूप में** ल�
 unreal-mcp-cli install-extension com.ivanmurzak.unreal-ai-gas "<UEProject>"
 ```
 
-Extensions को Unreal Engine 5.7+ (Mesh Terrain, Mesh Terrain Water 5.8+), उसी project में Unreal MCP 0.26.0+ (ControlRig 0.28.0+, EnhancedInput 0.29.0+, MeshTerrain, MeshTerrainWater 0.31.3+) और C++ toolchain चाहिए: releases source के रूप में आती हैं और आपके project के लिए compile होती हैं (अगली बार editor खोलने पर, या `--build` से तुरंत)। Install id `com.ivanmurzak.unreal-ai-<id>` है, जिसमें id नीचे की table से है। Install options (`--version`, `--build`, offline `--source`): [Installing an extension into a project](EXTENSIONS.md#installing-an-extension-into-a-project)।
+Extensions को Unreal Engine 5.7+ (Mesh Terrain, Mesh Terrain Water 5.8+), उसी project में Unreal MCP 0.26.0+ (ControlRig, Landscape, MeshTerrain, MeshTerrainWater 0.34.0+, EnhancedInput 0.29.0+) और C++ toolchain चाहिए: releases source के रूप में आती हैं और आपके project के लिए compile होती हैं (अगली बार editor खोलने पर, या `--build` से तुरंत)। Install id `com.ivanmurzak.unreal-ai-<id>` है, जिसमें id नीचे की table से है। Install options (`--version`, `--build`, offline `--source`): [Installing an extension into a project](EXTENSIONS.md#installing-an-extension-into-a-project)।
 
 | Extension (id) | विवरण |
 | --- | --- |

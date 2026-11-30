@@ -825,11 +825,11 @@ void UUnrealMcpRqlEditorApi::StopPlay()
 		Failed(Error);
 }
 
-FUnrealMcpPlayState UUnrealMcpRqlEditorApi::AdvancePlay(double Seconds, int32 Frames, const FString& Keys)
+FUnrealMcpPlayState UUnrealMcpRqlEditorApi::AdvancePlay(double Seconds, int32 Frames, const FString& Keys, int32 SaveEvery)
 {
 	FString Error;
 	FUnrealMcpPlayState State;
-	if (!UnrealMcpRql::AdvancePlayAndRead(Seconds, Frames, Keys, State, Error))
+	if (!UnrealMcpRql::AdvancePlayAndRead(Seconds, Frames, Keys, State, Error, SaveEvery))
 		return Failed<FUnrealMcpPlayState>(Error);
 	return State;
 }

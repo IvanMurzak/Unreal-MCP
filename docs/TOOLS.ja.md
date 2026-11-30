@@ -65,7 +65,7 @@
 | --- | --- |
 | `console-run-command` | コンソールコマンド / CVar を実行 |
 
-ログ、PIE の状態、選択は RQL で扱います: `console | where Verbosity == "Error"`、`editor | set IsPlaying = true`、`editor | set Selection = [...]`。プレイテストは呼び出しの中でゲームをシミュレートします（決定的で、呼び出しの間にエディターが tick するかどうかに左右されません）: `editor | call StartPlay()`、`editor | call AdvancePlay(1.5, 0, "W, LeftShift")`（キーを 1.5 秒押し続け、ポーンの位置、速度、その呼び出しで移動した距離、移動モード、適用されたマッピングコンテキストを返します）、`editor | call StopPlay()`。Enhanced Input 拡張機能は `enhancedInput | call InjectInput(action, value, seconds)` を追加します（[docs/rql.md](rql.md#play-testing)）。
+ログ、PIE の状態、選択は RQL で扱います: `console | where Verbosity == "Error"`、`editor | set IsPlaying = true`、`editor | set Selection = [...]`。プレイテストは呼び出しの中でゲームをシミュレートします（決定的で、呼び出しの間にエディターが tick するかどうかに左右されません）: `editor | call StartPlay()`、`editor | call AdvancePlay(1.5, 0, "W, LeftShift")`（キーを 1.5 秒押し続け、ポーンの位置、速度、その呼び出しで移動した距離、移動モード、適用されたマッピングコンテキストを返します。4 番目の引数を指定すると、そのフレーム数ごとにゲームビューを保存します）、`editor | call StopPlay()`。Enhanced Input 拡張機能は `enhancedInput | call InjectInput(action, value, seconds)` を追加します（[docs/rql.md](rql.md#play-testing)）。
 
 </details>
 
@@ -157,7 +157,7 @@
 unreal-mcp-cli install-extension com.ivanmurzak.unreal-ai-gas "<UEProject>"
 ```
 
-拡張機能には Unreal Engine 5.7+（Mesh Terrain と Mesh Terrain Water は 5.8+）、同じプロジェクト内の Unreal MCP 0.26.0+（ControlRig 0.28.0+、EnhancedInput 0.29.0+、MeshTerrain、MeshTerrainWater 0.31.3+）、C++ ツールチェーンが必要です。リリースはソースで配布され、あなたのプロジェクト向けにコンパイルされます（次にエディターを開いたとき、または `--build` で今すぐ）。インストール id は `com.ivanmurzak.unreal-ai-<id>` で、id は下の表のものです。インストールオプション（`--version`、`--build`、オフラインの `--source`）: [Installing an extension into a project](EXTENSIONS.md#installing-an-extension-into-a-project)。
+拡張機能には Unreal Engine 5.7+（Mesh Terrain と Mesh Terrain Water は 5.8+）、同じプロジェクト内の Unreal MCP 0.26.0+（ControlRig、Landscape、MeshTerrain、MeshTerrainWater 0.34.0+、EnhancedInput 0.29.0+）、C++ ツールチェーンが必要です。リリースはソースで配布され、あなたのプロジェクト向けにコンパイルされます（次にエディターを開いたとき、または `--build` で今すぐ）。インストール id は `com.ivanmurzak.unreal-ai-<id>` で、id は下の表のものです。インストールオプション（`--version`、`--build`、オフラインの `--source`）: [Installing an extension into a project](EXTENSIONS.md#installing-an-extension-into-a-project)。
 
 | 拡張機能（id） | 説明 |
 | --- | --- |

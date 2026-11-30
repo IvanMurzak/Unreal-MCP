@@ -11,6 +11,7 @@
 #include "Rigs/RigHierarchy.h"
 #include "RigVMModel/RigVMController.h"
 #include "RigVMModel/RigVMGraph.h"
+#include "RigVMModel/RigVMLink.h"
 #include "RigVMModel/RigVMPin.h"
 #include "RigVMModel/Nodes/RigVMUnitNode.h"
 #include "RigVMModel/Nodes/RigVMVariableNode.h"
@@ -19,6 +20,7 @@
 
 namespace UnrealAIControlRigGraphLocal
 {
+	using UnrealAIControlRigGraph::FLinkPaths;
 	using UnrealAIControlRigUnits::Compact;
 
 	bool IsOutput(const URigVMPin* Pin)
@@ -99,6 +101,33 @@ namespace UnrealAIControlRigGraphLocal
 			return true;
 		UnrealMcpRql::Fail(FString::Printf(TEXT("could not link %s (%s) to %s (%s)"), *From->GetPinPath(), *PinType(From), *To->GetPinPath(), *PinType(To)));
 		return false;
+	}
+
+	bool IsLinked(const URigVMGraph* Graph, const FLinkPaths& Paths)
+	{
+		const URigVMPin* From = Graph->FindPin(Paths.From);
+		const URigVMPin* To = Graph->FindPin(Paths.To);
+		return From && To && To->GetLinkedSourcePins().Contains(From);
+	}
+
+	void RestoreLinks(URigVMController* Controller, const TArray<FLinkPaths>& Links)
+	{
+		for (const FLinkPaths& Lost : Links)
+		{
+			if (!IsLinked(Controller->GetGraph(), Lost))
+				Controller->AddLink(Lost.From, Lost.To);
+		}
+	}
+
+	/** Link, warning about the links of @p Links it replaced; false with them back when the graph refuses. */
+	bool LinkReplacing(UControlRigBlueprint* Rig, URigVMController* Controller, URigVMPin* From, URigVMPin* To, const TArray<FLinkPaths>& Links)
+	{
+		const bool bLinked = Link(Controller, From, To);
+		if (bLinked)
+			UnrealAIControlRigGraph::WarnReplacedLinks(Rig, Links);
+		else
+			RestoreLinks(Controller, Links);
+		return bLinked;
 	}
 
 	/** The rig unit's struct name without its prefix, or what a non-unit node is. */
@@ -187,6 +216,46 @@ namespace UnrealAIControlRigGraphLocal
 }
 
 using namespace UnrealAIControlRigGraphLocal;
+
+TArray<UnrealAIControlRigGraph::FLinkPaths> UnrealAIControlRigGraph::LinksAround(const URigVMPin* Pin)
+{
+	TArray<URigVMLink*> Links = Pin->GetSourceLinks(/*bRecursive*/ true);
+	for (const URigVMPin* Parent = Pin->GetParentPin(); Parent; Parent = Parent->GetParentPin())
+		Links.Append(Parent->GetSourceLinks());
+	if (Pin->IsExecuteContext())
+		Links.Append(Pin->GetTargetLinks());
+	TArray<FLinkPaths> Out;
+	for (const URigVMLink* Found : Links)
+	{
+		const URigVMPin* From = Found->GetSourcePin();
+		const URigVMVariableNode* Getter = From && From->IsRootPin() ? Cast<URigVMVariableNode>(From->GetNode()) : nullptr;
+		Out.Add({ Found->GetSourcePinPath(), Found->GetTargetPinPath(), From ? From->GetNode()->GetNodeTitle() : FString(),
+			Getter ? Getter->GetVariableName().ToString() : FString() });
+	}
+	return Out;
+}
+
+void UnrealAIControlRigGraph::WarnReplacedLinks(UControlRigBlueprint* Rig, const TArray<FLinkPaths>& Before)
+{
+	const URigVMGraph* Graph = Rig->GetModel();
+	for (const FLinkPaths& Lost : Before)
+	{
+		if (IsLinked(Graph, Lost))
+			continue;
+		const FString Asset = static_cast<UObject*>(Rig)->GetOutermost()->GetName();
+		FRigVMGraphVariableDescription Variable;
+		FString Rest;
+		if (!Graph->FindPin(Lost.To))
+			Rest = TEXT("that pin no longer exists");
+		else if (Graph->FindPin(Lost.From))
+			Rest = FString::Printf(TEXT("to bring that link back: Connect(\"%s\", \"%s\", \"%s\")"), *Asset, *Lost.From, *Lost.To);
+		else if (!Lost.Variable.IsEmpty() && FindVariable(Rig, Lost.Variable, Variable))
+			Rest = FString::Printf(TEXT("its node was removed with the link; to read the variable again: SetPin(\"%s\", \"%s\", \"@%s\")"), *Asset, *Lost.To, *Lost.Variable);
+		else
+			Rest = TEXT("its node or pin was removed with the link");
+		UnrealMcpRql::Warn(FString::Printf(TEXT("%s was linked from %s (%s) and no longer is; %s"), *Lost.To, *Lost.From, *Lost.FromTitle, *Rest));
+	}
+}
 
 bool UnrealAIControlRigGraph::FindVariable(UControlRigBlueprint* Rig, const FString& Name, FRigVMGraphVariableDescription& OutVariable)
 {
@@ -423,6 +492,7 @@ bool UnrealAIControlRigGraph::SetPin(UControlRigBlueprint* Rig, URigVMPin* Pin, 
 	const FString Trimmed = Value.TrimStartAndEnd();
 	if (!CheckCurveExists(Rig, Pin, Trimmed))
 		return false;
+	const TArray<FLinkPaths> Links = LinksAround(Pin);
 	if (Trimmed.StartsWith(TEXT("@")))
 	{
 		const FString Source = Trimmed.RightChop(1).TrimStartAndEnd();
@@ -433,7 +503,7 @@ bool UnrealAIControlRigGraph::SetPin(UControlRigBlueprint* Rig, URigVMPin* Pin, 
 				return false;
 			if (!IsOutput(From) || From->IsExecuteContext())
 				return UnrealMcpRql::Failed<bool>(FString::Printf(TEXT("%s is not an output to link from"), *From->GetPinPath()));
-			if (!Link(Controller, From, Pin))
+			if (!LinkReplacing(Rig, Controller, From, Pin, Links))
 				return false;
 			OutValue = TEXT("@") + From->GetPinPath();
 			return true;
@@ -448,7 +518,7 @@ bool UnrealAIControlRigGraph::SetPin(UControlRigBlueprint* Rig, URigVMPin* Pin, 
 			return UnrealMcpRql::Failed<bool>(FString::Printf(TEXT("could not add a getter of the variable %s"), *Variable.Name.ToString()));
 		OutAdded.Add(Getter);
 		URigVMPin* GetterValue = Getter->FindPin(TEXT("Value")); // URigVMVariableNode::ValueName is private
-		if (!GetterValue || !Link(Controller, GetterValue, Pin))
+		if (!GetterValue || !LinkReplacing(Rig, Controller, GetterValue, Pin, Links))
 			return false;
 		OutValue = TEXT("@") + Variable.Name.ToString();
 		return true;
@@ -472,17 +542,20 @@ bool UnrealAIControlRigGraph::SetPin(UControlRigBlueprint* Rig, URigVMPin* Pin, 
 		return UnrealMcpRql::Failed<bool>(FString::Printf(TEXT("'%s' is not a value of %s (%s); its text form is like %s"),
 			*Value, *Pin->GetPinPath(), *PinType(Pin), *Example));
 	// Checked first: a link the value replaces is only broken once the value is known to fit, and comes back on failure.
-	TArray<FString> Sources;
-	for (const URigVMPin* Source : Pin->GetLinkedSourcePins())
-		Sources.Add(Source->GetPinPath());
-	if (Sources.Num())
+	if (Pin->GetLinkedSourcePins().Num())
 		Controller->BreakAllLinks(Pin->GetPinPath(), /*bAsInput*/ true);
 	if (!Controller->SetPinDefaultValue(Pin->GetPinPath(), Text, /*bResizeArrays*/ true, /*bSetupUndoRedo*/ true))
 	{
-		for (const FString& Source : Sources)
-			Controller->AddLink(Source, Pin->GetPinPath());
+		RestoreLinks(Controller, Links);
 		return UnrealMcpRql::Failed<bool>(FString::Printf(TEXT("could not set %s (%s) to '%s'; its text form is like %s"),
 			*Pin->GetPinPath(), *PinType(Pin), *Value, *Example));
+	}
+	WarnReplacedLinks(Rig, Links);
+	for (const FLinkPaths& Kept : Links)
+	{
+		// The struct pin it is part of, or a member pin: their links stay, and win over the value.
+		if (IsLinked(Controller->GetGraph(), Kept))
+			UnrealMcpRql::Warn(FString::Printf(TEXT("%s is still linked from %s, which overrides the value set on %s there"), *Kept.To, *Kept.From, *Pin->GetPinPath()));
 	}
 	OutValue = Pin->GetDefaultValue();
 	return true;

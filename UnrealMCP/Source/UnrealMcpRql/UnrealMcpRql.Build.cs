@@ -63,6 +63,7 @@ public class UnrealMcpRql : ModuleRules
 			"LevelSequence",
 			"MovieScene",
 			"MovieSceneTracks",
+			"RenderCore", // ENQUEUE_RENDER_COMMAND: AdvancePlay's saved frames start a scene frame each
 			"RHI", // material compile errors per feature level / shader platform (GShaderPlatformForFeatureLevel, LexToString)
 			"MessageLog", // the `diagnostics` source reads the Message Log pages (Map Check, PIE, Blueprint Log, Load Errors, ...)
 		});

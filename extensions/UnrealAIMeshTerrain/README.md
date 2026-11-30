@@ -13,7 +13,7 @@ extension.
 
 - Unreal Engine 5.8 or later (Mesh Partition does not exist before 5.8; the shared extension suite skips this extension on
   older engines through `extension.json` `minEngineVersion`).
-- Unreal MCP 0.31.3 or later, installed in the same project.
+- Unreal MCP 0.34.0 or later, installed in the same project.
 - Engine plugins: `MeshPartition` and `MeshTerrainMode` (the installer enables them; `meshTerrain | call EnableMeshTerrain()`
   keeps them in the project file). A World Partition level: Mesh Terrain places its base meshes and modifiers as
   spatially loaded actors.

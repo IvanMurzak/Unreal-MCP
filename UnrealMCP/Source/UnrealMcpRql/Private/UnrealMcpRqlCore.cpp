@@ -874,7 +874,7 @@ namespace UnrealMcpRqlCoreLocal
 			{
 				if (!GEditor || !GEditor->PlayWorld)
 					Throw(TEXT("not playing"));
-				GEditor->SetPIEWorldsPaused(BoolArg(Value));
+				UnrealMcpRql::PausePlay(BoolArg(Value));
 			}, "Play In Editor paused"));
 		FUnrealMcpRqlTypes::SetMember(D, Member("PlayState", T.ForStruct(FUnrealMcpPlayState::StaticStruct()),
 			[Types](void*)
@@ -1361,7 +1361,7 @@ void UnrealMcpRqlConfigureCore(FUnrealMcpRqlSession& Session)
 		return Types->WrapObjects(SelectedActors());
 	});
 	Session.AddSource(TEXT("editor"), T.ForClass(UUnrealMcpRqlEditorApi::StaticClass()), /*bList*/ false,
-		TEXT("editor state (IsPlaying, IsPaused, PlayState, Selection, World, CurrentLevel, NextUndo / UndoHistory / RedoHistory) and operations: play test with call StartPlay / AdvancePlay(seconds, frames, keys) / StopPlay; call SpawnActor / SpawnActorFromAsset / OpenLevel / NewLevel / "
+		TEXT("editor state (IsPlaying, IsPaused, PlayState, Selection, World, CurrentLevel, NextUndo / UndoHistory / RedoHistory) and operations: play test with call StartPlay / AdvancePlay(seconds, frames, keys, saveEvery) / StopPlay; call SpawnActor / SpawnActorFromAsset / OpenLevel / NewLevel / "
 			"SaveLevel / SaveAll / AddSublevel / UnloadSublevel / CreateAsset / CreateBlueprint / CopyAsset / MoveAsset / DeleteAsset / CreateFolder / RefreshAssets / "
 			"CreateMaterialInstance / ImportAsset / SaveAsset / ClearConsole / CreateDataTable / AddGameplayTag / RemoveGameplayTag / "
 			"RenameGameplayTag / AddCollisionChannel / Undo(steps) / Redo(steps); World Partition: LoadActors / LoadRegion"), [Types]()

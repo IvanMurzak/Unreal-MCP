@@ -369,7 +369,7 @@ the game inside the call (`UnrealMcpRqlPlay.h`):
   extension can refuse the start before anything happens (`UnrealMcpRql::OnStartPlayCheck`: Mesh Terrain refuses while
   its modifiers are unsaved, naming them); a start that fails anyway names the warnings and errors the editor logged
   while it tried (a plugin that cancels play says why there; the stack dump of a skipped modal is left out).
-- `editor | call AdvancePlay(Seconds, Frames, Keys)` ticks the play world in fixed 1/60 s frames (seconds rounded up;
+- `editor | call AdvancePlay(Seconds, Frames, Keys, SaveEvery)` ticks the play world in fixed 1/60 s frames (seconds rounded up;
   both given: the larger; neither: one frame; at most 3600 frames = 60 s per call, and about 25 s of wall clock), with
   `Keys` (`"W, LeftShift"`, axes `"Gamepad_LeftY=1"`) held as player 0 presses them (pressed on the first frame,
   released on one extra frame, so key-up handlers and `Completed` run). Keys go through the player input and its
@@ -378,6 +378,20 @@ the game inside the call (`UnrealMcpRqlPlay.h`):
   key mappings gives it their combined value, in a real game too (Enhanced Input user settings do this to a player-mappable action
   whose mappings share one name): `Notes` says so. A paused session is stepped as the toolbar's Advance Frame does and stays paused;
   gameplay `Modify()` calls are kept out of the undo buffer.
+- `AdvancePlay`'s optional fourth argument, `SaveEvery`, saves the game view every that many frames:
+  `AdvancePlay(3, 0, "W", 10)` writes `frame_0010.png`, `frame_0020.png`, ... (the frame's number in the call, the release
+  frame included; 1 saves every frame) to a new folder under `Saved/UnrealMCP/PlayFrames/` and names them in `Notes`. The
+  view is then drawn after every frame, so motion blur, temporal anti-aliasing and exposure look as in the running game;
+  without it the call draws nothing. A file that cannot be written ends the call there. Like `screenshot-game-view` it needs an editor that renders (not `-nullrhi`), has no
+  UMG widgets (Slate draws those) and is at most 2048 px per side. At most 600 images per call, and drawing counts
+  against the 25 s. The folders are never cleaned up.
+- A paused session gets no hardware mouse input (movement, buttons, wheel): what arrives in the editor
+  frame a play operation runs in would be acted on in its first frame and turn the camera (after a long call, all the mouse
+  did while the editor was blocked). This holds from the moment an agent
+  pauses the session (`StartPlay()`, `editor | set IsPaused = true`) or advances a paused one; resumed, or started with
+  `StartPlay(false)`, the game gets the mouse. Keys the play operations hold (`MouseX=1`, `LeftMouseButton`) always reach it.
+  Not filtered: the hardware keyboard and gamepad, touches a
+  project makes of the mouse, and a game that asks for the cursor's position.
 - `editor | call StopPlay()` ends the session now.
 - `editor.PlayState` (and every play operation's result, `FUnrealMcpPlayState`): `Playing`, `Paused`, `Time` (game
   seconds), `FramesAdvanced`, `Pawn`, `PawnClass`, `Location`, `Rotation`, `ControlRotation`, `Velocity`, `Speed`,
