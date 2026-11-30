@@ -92,11 +92,11 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Unreal AI|Control Rig", meta = (BlueprintInternalUseOnly = "true"))
 	TArray<FUnrealAIRunningRig> RigValues(const FString& Rig = TEXT(""));
 
-	/** set the input pin Pin ("Aim.Weight", "Aim.Primary.Target") of a rig node from Value: "@Variable" / "@Node.Pin" (link), an element name for an item pin ("head", "Control:Target"), "(0, 1, 0)", or the pin's text form; returns the new value */
+	/** set the input pin Pin ("Aim.Weight", "Aim.Primary.Target") of a rig node from Value: "@Variable" / "@Node.Pin" (link), an element name for an item pin ("head", "Control:Target"), "(0, 1, 0)", or the pin's text form; returns the new value. A link the new value replaces is named in the answer's diagnostics (a call-warning: the old source pin, and the Connect call that brings it back) */
 	UFUNCTION(BlueprintCallable, Category = "Unreal AI|Control Rig", meta = (BlueprintInternalUseOnly = "true"))
 	FString SetPin(UControlRigBlueprint* Rig, const FString& Pin, const FString& Value);
 
-	/** link the output pin From ("FromWorld.Global") to the input pin To ("Aim.Primary.Target"), or an execute output to a node's execute input; returns "From -> To" */
+	/** link the output pin From ("FromWorld.Global") to the input pin To ("Aim.Primary.Target"), or an execute output to a node's execute input; returns "From -> To". Links it replaces are named in the answer's diagnostics, as for SetPin */
 	UFUNCTION(BlueprintCallable, Category = "Unreal AI|Control Rig", meta = (BlueprintInternalUseOnly = "true"))
 	FString Connect(UControlRigBlueprint* Rig, const FString& From, const FString& To);
 

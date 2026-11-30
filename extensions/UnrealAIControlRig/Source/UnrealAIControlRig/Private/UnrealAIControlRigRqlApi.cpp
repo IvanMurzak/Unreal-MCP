@@ -410,8 +410,11 @@ FString UUnrealAIControlRigRqlApi::Connect(UControlRigBlueprint* Rig, const FStr
 	if (Source->IsExecuteContext() || Target->IsExecuteContext())
 	{
 		// An execute link: the target's node runs after the source (replacing what ran there before).
+		TArray<FLinkPaths> Before = LinksAround(Source);
+		Before.Append(LinksAround(Target));
 		if (!Controller->AddLink(Source->GetPinPath(), Target->GetPinPath()))
 			return UnrealMcpRql::Failed<FString>(FString::Printf(TEXT("could not link the execute pin %s to %s"), *Source->GetPinPath(), *Target->GetPinPath()));
+		WarnReplacedLinks(Controller->GetGraph(), Before);
 	}
 	else
 	{
