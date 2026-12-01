@@ -9,7 +9,7 @@
 
 **Rules**
 - Every `.cs` starts with the ASCII-art Apache-2.0 header (copy from a neighbour).
-- NuGet pins `com.IvanMurzak.ReflectorNet` / `com.IvanMurzak.McpPlugin` / `com.IvanMurzak.Rql` move in lockstep with
+- NuGet pins `com.IvanMurzak.McpPlugin` / `com.IvanMurzak.Rql` move in lockstep with
   Godot-MCP and are bumped only by the upstream release flow — never here (owner-approved exceptions, e.g. the RQL
   adoption and McpPlugin 8.9.0, are recorded as `⚠ DEVIATION` entries in the csproj). The csproj is the live source
   for their values.

@@ -15,7 +15,7 @@ authors), [`docs/RUNTIME-E2E.md`](docs/RUNTIME-E2E.md) (in-game walkthrough).
 
 ## Architecture
 
-Unreal is C++ and cannot host the .NET McpPlugin/ReflectorNet/SignalR stack in-process, so it runs in an
+Unreal is C++ and cannot host the .NET McpPlugin/SignalR stack in-process, so it runs in an
 auto-managed **.NET 10 sidecar** (`unreal-mcp-bridge`, `bridge/`), a local child of whatever loads the
 plugin (Editor, or the game in an opt-in packaged build). The C++ plugin **listens** on loopback TCP; the
 sidecar **dials** it with a one-shot token sent over **stdin** (never argv, never logged — §1.4) and

@@ -43,7 +43,7 @@ namespace
 	// Unity-build ODR rule (UnrealMCP/AGENTS.md): every file-local helper carries the family-unique `SerCheck` prefix
 	// so a same-name/same-signature helper in another unity-grouped .cpp cannot collide.
 
-	// Pretty-print a JSON object the way the Unity reference does (reflector .ToPrettyJson()). The tool
+	// Pretty-print a JSON object the way the Unity reference does. The tool
 	// families return condensed JSON over the wire; this window is for a HUMAN to read, so it pretty-prints.
 	FString SerCheckPrettyPrint(const TSharedRef<FJsonObject>& Object)
 	{
