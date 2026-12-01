@@ -235,6 +235,11 @@ std::vector<std::string> Engine::subtype_names(const TypeDescriptor* target) con
     return names;
 }
 
+bool Engine::any_object_type(const std::string& name, const std::function<bool(const TypeDescriptor&)>& of) const {
+    const std::vector<const TypeDescriptor*> registered = types_->registered();
+    return std::any_of(registered.begin(), registered.end(), [&](const TypeDescriptor* t) { return t->kind == TypeKind::Object && t->name == name && of(*t); });
+}
+
 size_t Engine::retained_literal_objects() noexcept {
     std::lock_guard<std::mutex> lock(retained_mutex_);
     return retained_.size();
@@ -282,7 +287,7 @@ std::optional<bool> Engine::liveness(const Value& object, detail::Exec* x) {
         auto verdict = detail::first_answer(tv.with(detail::Capability::IsAlive), [&](const TypeAdapter& a) { return a.is_alive(object); });
         if (verdict) return verdict;
     }
-    if (is_alive) return is_alive(object);
+    if (is_alive && !object.is_struct()) return is_alive(object);
     return std::nullopt;
 }
 
@@ -311,6 +316,8 @@ std::vector<const TypeDescriptor*> Exec::subtypes_named(const TypeDescriptor* ta
     return engine.subtypes_named(target, name);
 }
 std::vector<std::string> Exec::subtype_names(const TypeDescriptor* target) { return engine.subtype_names(target); }
+bool Exec::any_object_type(const std::string& name, const std::function<bool(const TypeDescriptor&)>& of) const { return engine.any_object_type(name, of); }
+Value Exec::resolve_exact_ref(const std::string& reference, std::string& error) { return engine.resolve_exact_ref(reference, error, this); }
 Exec::~Exec() {
     // Literal-built objects of a non-dry-run query may now be linked from the graph or host state
     // (also after a failed rollback): the engine retains them (spec §4.5 ownership).
@@ -552,6 +559,8 @@ Value Engine::resolve_ref(const std::string& reference_in, std::string& error, d
     return resolve_ref_core(reference, error, x, &trimmed);
 }
 
+Value Engine::resolve_exact_ref(const std::string& reference, std::string& error, detail::Exec* x) { return resolve_ref_core(reference, error, x, nullptr); }
+
 namespace {
 bool split_ref(const std::string& reference, std::string& type, std::string& id, char& kind) {
     size_t i = reference.find_first_of("#@");
@@ -654,7 +663,7 @@ Json Engine::describe_type_impl(const TypeDescriptor& t) const {
     Json o = Json::object();
     o.set("name", t.name);
     if (t.base) o.set("base", t.base->name);
-    o.set("kind", t.kind == TypeKind::Enum ? "enum" : t.kind == TypeKind::Struct ? "struct" : "object");
+    o.set("kind", t.kind == TypeKind::Enum ? "enum" : t.kind == TypeKind::Struct ? "struct" : t.kind == TypeKind::Scalar ? "scalar" : "object");
     if (!tv.description().empty()) o.set("description", tv.description());
     if (const Json* literal = tv.literal_schema()) o.set("literal", *literal);
     if (t.kind == TypeKind::Enum) {
@@ -672,6 +681,7 @@ Json Engine::describe_type_impl(const TypeDescriptor& t) const {
         if (m.nullable && m.type && m.type->is_value_type() && m.type->scalar != ScalarKind::String) tn += "?";
         mo.set("type", tn);
         if (mutations_.enabled && tv.member_writable(m)) mo.set("writable", true);
+        if (!m.can_read()) mo.set("writeOnly", true);
         if (m.explicit_only) mo.set("explicitOnly", true);
         if (!m.description.empty()) mo.set("description", m.description);
         members.push(std::move(mo));

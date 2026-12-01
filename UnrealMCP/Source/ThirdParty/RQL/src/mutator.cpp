@@ -1,4 +1,6 @@
+#include <unordered_map>
 // Permissioned, all-or-nothing `set` / `call` (spec §8). Mirrors dotnet/Rql.Execution/Mutator.cs.
+#include <cstring>
 #include <algorithm>
 #include <cctype>
 #include <cmath>
@@ -171,6 +173,8 @@ struct Slot {
         return static_cast<size_t>(index < 0 ? n + index : index);
     }
 
+    bool can_read() const { return kind != Member || member->can_read(); }
+
     Value get(const Value& c) const {
         switch (kind) {
             case Member: return member->getter(c.ptr());
@@ -286,14 +290,17 @@ Value safe_get(const Slot& slot, const Value& container, const std::string& labe
     }
 }
 
-/// Member slots must be writable and allowed by policy; list/map slots were checked by slot_of.
-void check_writable(Exec& x, const Slot& slot, const std::string& label, const Value& root, const std::string& what) {
-    if (slot.kind != Slot::Member) return;
-    if (!member_writable(*slot.member, slot.id))
-        throw RqlException("readonly-member", "'" + label + "' on " + x.ref_of(root) + " is not writable" + what + " (read-only member)");
+void check_allowed(Exec& x, const Slot& slot, const std::string& label, const Value& root, const std::string& what, bool readonly) {
+    if (readonly) throw RqlException("readonly-member", "'" + label + "' on " + x.ref_of(root) + " is not writable" + what + " (read-only member)");
     auto& policy = x.engine.mutations().can_write;
     if (policy && !policy(*slot.owner, *slot.member))
         throw RqlException("permission-denied", "'" + label + "' on " + x.ref_of(root) + " is not writable" + what + " (denied by host policy)");
+}
+
+/// Member slots must be writable and allowed by policy; list/map slots were checked by slot_of.
+void check_writable(Exec& x, const Slot& slot, const std::string& label, const Value& root, const std::string& what) {
+    if (slot.kind != Slot::Member) return;
+    check_allowed(x, slot, label, root, what, !member_writable(*slot.member, slot.id));
 }
 
 /// Whether a container read through `slot` is a copy that must be assigned back after writing into it:
@@ -305,6 +312,83 @@ bool needs_write_back(Exec& x, const Slot& slot, const Value& container) {
     return !tv.writes_through();
 }
 
+/// A value without an identity of its own (a list, a map, a struct): it changes with the member that holds it.
+bool is_part(Exec& x, const Value& value) {
+    if (value.is_list() || value.is_map()) return true;
+    if (!value.is_struct()) return false;
+    const TypeView tv = x.view(value.type());
+    return !tv.writes_through();
+}
+
+/// The host says that the member is not changed, in part neither: not only one that cannot be assigned.
+void check_not_denied(Exec& x, const Slot& slot, const std::string& label, const Value& root, const std::string& what) {
+    if (slot.kind == Slot::Member) check_allowed(x, slot, label, root, what, slot.member->readonly);
+}
+
+/// The names by which a plan may read what its last stage gets, its source's own excepted; any: there may be any other.
+void stream_names(const Expr& e, size_t skip, std::vector<std::string>& names, bool& any) {
+    for (size_t i = skip; i < e.segments.size(); ++i) {
+        if (e.segments[i].kind == SegmentKind::Member) names.push_back(e.segments[i].name);
+        else if (e.segments[i].kind == SegmentKind::Key && e.segments[i].key.type == Literal::Type::String) names.push_back(e.segments[i].key.s);
+    }
+    if (e.kind == ExprKind::Op && e.name == "index") any = true;
+    for (auto& a : e.args) stream_names(*a, 0, names, any);
+    if (e.on) stream_names(*e.on, 0, names, any);
+}
+
+/// A stream of lists, maps, entries or structs does not say what holds them: a denied member that is named where the stream is read
+/// from (a source path, get, recurse, select, group-by), on any registered type, is taken to. What can name any member (recurse
+/// without members, a computed index) names all of them.
+void check_stream_not_denied(Exec& x, const std::string& label, const Value& root) {
+    std::vector<std::string> names;
+    bool any = false;
+    const Expr& source = *x.plan.source;
+    stream_names(source, source.kind == ExprKind::Path && !source.on ? 1 : 0, names, any);
+    for (auto& s : x.plan.stages) {
+        if (s.kind == StageKind::Get || s.kind == StageKind::GroupBy) {
+            if (s.expr) stream_names(*s.expr, 0, names, any);
+        } else if (s.kind == StageKind::Recurse) {
+            if (!s.has_via) any = true;
+            for (auto& v : s.via) stream_names(*v, 0, names, any);
+        } else if (s.kind == StageKind::Generic) {
+            for (auto& a : s.args) stream_names(*a, 0, names, any);
+            for (auto& a : s.named) stream_names(*a.second, 0, names, any);
+        }
+        if (s.kind == StageKind::Select || s.kind == StageKind::GroupBy)
+            for (auto& f : s.fields) stream_names(*f.expr, 0, names, any);
+    }
+    for (const TypeDescriptor* t : x.engine.types().registered()) {
+        if (t->kind != TypeKind::Object && t->kind != TypeKind::Struct) continue;
+        const TypeView tv = x.view(t);
+        for (auto& m : tv.members()) {
+            const bool holds = !m.type || m.type->kind == TypeKind::List || m.type->kind == TypeKind::Map || m.type->kind == TypeKind::Struct;
+            if (!holds || (!any && std::none_of(names.begin(), names.end(), [&](const std::string& n) { return iequals(n, m.name); }))) continue;
+            Slot slot;
+            slot.kind = Slot::Member;
+            slot.member = &m;
+            slot.owner = t;
+            check_not_denied(x, slot, label, root, ": it is a part of '" + m.name + "'");
+        }
+    }
+}
+
+/// Checks the way to what is written. Every copy (value type or copy-on-read member) is written back into its parent: that must be
+/// writable and allowed too. What a list, a map or a struct holds is a part of the member that holds it, up to the first object: a
+/// member that is denied (not only unassignable, like a getter-only collection) is not changed in part either.
+/// `slot(j)` read `value(j)`, the steps before the last.
+template <class SlotAt, class ValueAt>
+void check_way(Exec& x, size_t count, SlotAt slot, ValueAt value, const std::vector<Segment>& segs, const std::string& label, const Value& root) {
+    bool copied = true, part = true;
+    for (size_t j = count; j-- > 0 && (copied || part);) {
+        copied = copied && needs_write_back(x, slot(j), value(j));
+        if (copied)
+            check_writable(x, slot(j), label, root, ": '" + segs[j].to_string() + "' is a copy (value type or copy-on-read member) written back through a non-writable member");
+        part = part && is_part(x, value(j));
+        if (part && !copied) check_not_denied(x, slot(j), label, root, ": it is a part of '" + segs[j].to_string() + "'");
+    }
+    if (part && is_part(x, root)) check_stream_not_denied(x, label, root);
+}
+
 /// The value read through a copy-on-read member, as a private writable copy (lists / maps; structs are
 /// copies already), so writes into it can be assigned back through the member's setter.
 Value read_through(const Slot& slot, const Value& next) {
@@ -314,19 +398,27 @@ Value read_through(const Slot& slot, const Value& next) {
 
 /// Resolve a set target; `owner` is the object whose state changes: the last reference object on the
 /// path (walking up through containers that are written back into their parents).
-Slot resolve(Exec& x, const Value& root, const std::vector<Segment>& segs, Value& container, Value& owner) {
+/// What a segment names in its container, however it is written.
+std::string step_of(const Slot& slot, const Value& container) {
+    switch (slot.kind) {
+        case Slot::Member: return "m" + slot.member->name;
+        case Slot::ListIndex: return "i" + std::to_string(slot.idx(container));
+        default: return "k" + std::to_string(static_cast<int>(slot.key.kind())) + to_text(slot.key);
+    }
+}
+
+Slot resolve(Exec& x, const Value& root, const std::vector<Segment>& segs, std::vector<Value>& containers, std::vector<std::string>& steps, Value& owner) {
     std::string label = raw_label(segs);
     Value cur = root;
     std::vector<std::pair<Slot, Value>> chain;
     for (size_t i = 0; i < segs.size(); ++i) {
         Slot slot = slot_of(x, cur, segs[i], label, i == 0);
         if (i + 1 == segs.size()) {
-            // Every copy on the way (value type or copy-on-read member) is written back into its parent:
-            // those parent slots must be writable and allowed too.
-            for (size_t j = chain.size(); j > 0 && needs_write_back(x, chain[j - 1].first, chain[j - 1].second); --j)
-                check_writable(x, chain[j - 1].first, label, root,
-                               ": '" + segs[j - 1].to_string() + "' is a copy (value type or copy-on-read member) written back through a non-writable member");
-            container = cur;
+            check_way(x, chain.size(), [&](size_t j) -> const Slot& { return chain[j].first; }, [&](size_t j) -> const Value& { return chain[j].second; }, segs, label, root);
+            containers = {root};
+            for (auto& c : chain) containers.push_back(c.second);
+            for (size_t j = 0; j < chain.size(); ++j) steps.push_back(step_of(chain[j].first, containers[j]));
+            steps.push_back(step_of(slot, cur));
             // The owner (what hosts mark dirty / record for undo) is the nearest enclosing OBJECT on the path:
             // never a list, map (virtual-map views included) or struct (write-through handles included).
             owner = root;
@@ -338,6 +430,10 @@ Slot resolve(Exec& x, const Value& root, const std::vector<Segment>& segs, Value
             return slot;
         }
         // A destroyed intermediate object reads as null: the path cannot be written (nothing changes).
+        if (!slot.can_read())
+            throw RqlException("writeonly-member",
+                               "cannot set '" + label + "' on " + x.ref_of(root) + ": '" + segs[i].to_string() + "' is write-only, so its value cannot be changed in part",
+                               "set the whole value: set " + raw_label(std::vector<Segment>(segs.begin(), segs.begin() + static_cast<std::ptrdiff_t>(i) + 1)) + " = \xE2\x80\xA6");
         Value next = x.live(read_through(slot, safe_get(slot, cur, label)));
         if (next.is_null() || next.is_missing())
             throw RqlException("coercion-failed", "cannot set '" + label + "': '" + segs[i].to_string() + "' is null on " + x.ref_of(root));
@@ -345,26 +441,6 @@ Slot resolve(Exec& x, const Value& root, const std::vector<Segment>& segs, Value
         cur = next;
     }
     throw RqlException("invalid-plan", "empty set target");
-}
-
-/// Navigate fresh, write, then write back modified struct copies up to the first reference object.
-void assign(Exec& x, const Value& root, const std::vector<Segment>& segs, const Value& value) {
-    std::string label = raw_label(segs);
-    std::vector<Value> containers{root};
-    std::vector<Slot> slots;
-    Value cur = root;
-    for (size_t i = 0; i < segs.size(); ++i) {
-        Slot slot = slot_of(x, cur, segs[i], label);
-        slots.push_back(slot);
-        if (i + 1 == segs.size()) break;
-        cur = read_through(slot, slot.get(cur));
-        containers.push_back(cur);
-    }
-    slots.back().set(containers.back(), value);
-    for (size_t j = containers.size() - 1; j >= 1; --j) {
-        if (!needs_write_back(x, slots[j - 1], containers[j])) break;
-        slots[j - 1].set(containers[j - 1], containers[j]);
-    }
 }
 
 struct PlannedWrite {
@@ -378,7 +454,56 @@ struct PlannedWrite {
     std::string ref;     // the receipt's $ref: the target's, or for an entry the owner of the change (spec §8)
     std::shared_ptr<const std::vector<Segment>> owned;  // rewritten entry segments (`segments` points into it)
     Value planned;  // the coerced value the query asked for (new_value becomes the read-back after the write)
+    bool write_only = false;  // there is no old value (spec §8)
+    std::vector<Value> containers;   // what the segments are parts of, as it was checked
+    std::vector<std::string> steps;  // what each segment names: a member, a key, an index
+    Value put_back;                  // what a failed change puts back
+    bool refused = false;     // when it was to be written: there is nothing to put back
 };
+
+/// Another object than the one that was checked (an earlier write changed what a getter returns): checked as that one was, and
+/// what it holds is what a failed change puts back.
+void check_moved(Exec& x, PlannedWrite& w, const std::vector<Slot>& slots, const std::vector<Value>& containers, const std::string& label) {
+    bool moved = false, views = false;
+    for (size_t i = 0; i < containers.size(); ++i) {
+        if (containers[i].is_object()) moved = moved || !w.containers[i].is_object() || w.containers[i].ptr() != containers[i].ptr();
+        else if (!containers[i].is_struct()) views = true;  // lists and maps have no identity here
+    }
+    if (!moved && !views) return;
+    const size_t last = containers.size() - 1;
+    w.refused = true;
+    check_writable(x, slots[last], label, w.item, "");
+    check_way(x, last, [&](size_t j) -> const Slot& { return slots[j]; }, [&](size_t j) -> const Value& { return containers[j + 1]; }, *w.segments, label, w.item);
+    const std::string rejected = slots[last].validate(containers[last], w.new_value);
+    if (!rejected.empty()) throw RqlException("invalid-value", rejected);
+    if (slots[last].can_read()) {
+        w.put_back = snapshot(safe_get(slots[last], containers[last], label));
+        if (moved) w.old_value = w.put_back;
+    }
+    w.refused = false;
+}
+
+/// Navigate fresh, write, then write back modified struct copies up to the first reference object.
+void assign(Exec& x, const Value& root, const std::vector<Segment>& segs, const Value& value, PlannedWrite* planned = nullptr) {
+    std::string label = raw_label(segs);
+    std::vector<Value> containers{root};
+    std::vector<Slot> slots;
+    Value cur = root;
+    for (size_t i = 0; i < segs.size(); ++i) {
+        Slot slot = slot_of(x, cur, segs[i], label);
+        slots.push_back(slot);
+        if (i + 1 == segs.size()) break;
+        cur = read_through(slot, slot.get(cur));
+        containers.push_back(cur);
+    }
+    if (planned) check_moved(x, *planned, slots, containers, label);
+    slots.back().set(containers.back(), value);
+    for (size_t j = containers.size() - 1; j >= 1; --j) {
+        if (!needs_write_back(x, slots[j - 1], containers[j])) break;
+        slots[j - 1].set(containers[j - 1], containers[j]);
+    }
+}
+
 
 /// Where a set target writes (spec §8): for a map entry streamed from a map, `Value.p` (or `p`, which reads through to
 /// the value like member access) rewritten to `prefix[key].p` from the entry's origin root — the ordinary write path from
@@ -442,6 +567,7 @@ Value read_back(Exec& x, const PlannedWrite& w) {
         const std::vector<Segment>& segs = *w.segments;
         for (size_t i = 0;; ++i) {
             Slot slot = slot_of(x, cur, segs[i], w.label);
+            if (!slot.can_read()) return w.new_value;
             Value v = slot.get(cur);
             if (i + 1 == segs.size()) return snapshot(v);
             if (v.is_null() || v.is_missing()) return w.new_value;
@@ -492,17 +618,13 @@ bool has_factory(Exec& x, const TypeDescriptor* type) {
 /// The value a factory builds for a literal of `type` (host first, then adapters); nullopt: none answered.
 std::optional<Value> create_for_literal(Exec& x, const TypeDescriptor* type, const Value& outer) {
     // A null / missing answer defers to the next factory, like no answer.
-    auto answered = [](std::optional<Value>& m) {
-        if (m && (m->is_null() || m->is_missing())) m.reset();
-        return m.has_value();
-    };
-    std::optional<Value> made;
+    const auto answered = [](const std::optional<Value>& m) { return m && !m->is_null() && !m->is_missing(); };
     if (const auto& host = x.engine.mutations().create_for_literal) {
-        made = host(*type, outer);
+        auto made = host(*type, outer);
         if (answered(made)) return made;
     }
     for (const TypeAdapter* ad : x.adapters_for(type, Capability::Factory)) {
-        made = ad->create_for_literal(*type, outer);
+        auto made = ad->create_for_literal(*type, outer);
         if (answered(made)) return made;
     }
     return std::nullopt;
@@ -611,7 +733,7 @@ std::optional<Value> construct(Exec& x, const Value& literal, const TypeDescript
         depth = 1;
         if (!m) {
             why = "no member '" + name + "' on " + concrete->name;
-        } else if (!view.member_writable(*m)) {
+        } else if (!view.member_in_literals(*m)) {
             why = "member '" + m->name + "' of " + concrete->name + " is read-only";
         } else if (x.engine.mutations().can_write && !x.engine.mutations().can_write(*concrete, *m)) {
             throw RqlException("permission-denied",
@@ -652,6 +774,137 @@ std::optional<Value> construct(Exec& x, const Value& literal, const TypeDescript
     return instance;
 }
 
+/// Whether a conversion that came later may be used; while overloads are tried strictly, it only notes the need (spec §8).
+bool later_conversion(Exec& x) {
+    if (!x.strict_conversions) return true;
+    x.conversion_skipped = true;
+    return false;
+}
+
+/// Whether a number is a value of an enum: an entry's, or one in its range without an entry (results show it as that number),
+/// which while overloads are tried strictly only notes the need (spec §8).
+bool enum_value_ok(Exec& x, const TypeDescriptor& type, int64_t v) {
+    if (type.enum_defined(v)) return true;
+    if (v < type.enum_min || v > type.enum_max) return false;
+    return later_conversion(x);
+}
+
+/// A type of its adapter may have a null; one that is not asked for null, or fails at it, has none.
+bool adapter_null(Exec& x, const Value& null, const TypeDescriptor* target, Value& made) {
+    if (x.adapters_for(target, Capability::Coerce).empty() || !later_conversion(x)) return false;
+    for (const TypeAdapter* ad : x.adapters_for(target, Capability::Coerce)) {
+        std::string reason;
+        AdapterOutcome outcome = AdapterOutcome::Failed;
+        if (capture_failure([&] { outcome = ad->coerce(null, *target, made, reason); })) return false;
+        if (outcome != AdapterOutcome::NotHandled) return outcome == AdapterOutcome::Ok && !made.is_null() && is_instance_of(made, target);
+    }
+    return false;
+}
+
+/// Where a name in parentheses ends: a quoted one, else at the one that closes the first and is followed by what may follow a value;
+/// npos: nowhere.
+size_t name_end(const std::string& text, size_t i) {
+    if (i < text.size() && text[i] == '"') {
+        for (++i; i < text.size() && text[i] != '"'; ++i)
+            if (text[i] == '\\') ++i;
+        return i + 1 < text.size() && text[i + 1] == ')' ? i + 2 : std::string::npos;
+    }
+    for (int depth = 0; i < text.size() && text[i] != '\n'; ++i) {
+        if (text[i] == '(') {
+            ++depth;
+        } else if (text[i] == ')' && depth > 0) {
+            --depth;
+        } else if (text[i] == ')') {
+            const size_t next = text.find_first_not_of(" \t\r\n", i + 1);
+            if (next == std::string::npos || std::strchr(",}])", text[next])) return i + 1;
+        }
+    }
+    return std::string::npos;
+}
+
+/// A reference (spec §7 "References as text"; an id may hold anything): its type, the forms it may be (the text itself and the one before
+/// the name in parentheses it ends with; nothing else is left out), and whether it has a name as results show it.
+bool reference_text(const std::string& given, std::string& type, std::vector<std::string>& forms, bool& named) {
+    const size_t from = given.find_first_not_of(" \t\r\n"), to = given.find_last_not_of(" \t\r\n");
+    if (from == std::string::npos) return false;
+    const std::string text = given.substr(from, to - from + 1);
+    const auto letter = [](char c) { return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || c == '_'; };
+    const auto digit = [](char c) { return c >= '0' && c <= '9'; };
+    const size_t mark = text.find_first_of("#@");
+    if (!letter(text[0]) || mark == std::string::npos || mark + 1 == text.size() || (text[mark] == '@' && !digit(text[mark + 1]))) return false;
+    int depth = 0;
+    bool plain = true;
+    for (size_t i = 0; i < mark; ++i) {
+        if (text[i] == '<') ++depth;
+        else if (text[i] == '>') { if (--depth == 0 && i + 1 != mark) return false; }
+        else if (depth == 0 && !letter(text[i]) && !digit(text[i]) && text[i] != '.' && static_cast<unsigned char>(text[i]) < 0x80) return false;
+        plain = plain && (letter(text[i]) || digit(text[i]) || text[i] == '.');
+    }
+    type = text.substr(0, mark);
+    forms = {text};
+    size_t i = mark + 1;
+    while (i < text.size() && (text[mark] == '@' ? digit(text[i]) : static_cast<unsigned char>(text[i]) > ' ' && !std::strchr("(){}[],;|\"'`", text[i]))) ++i;
+    named = plain && i > mark + 1 && i < text.size() && text[i] == '(' && text.substr(mark, i - mark).find("\xE2\x80\xA6") == std::string::npos && name_end(text, i + 1) == text.size();
+    if (named) {
+        forms.push_back(text.substr(0, i));
+    } else if (text.back() == ')') {
+        size_t open = text.size();
+        for (depth = 0; open > 0;) {
+            --open;
+            if (text[open] == ')') ++depth;
+            else if (text[open] == '(' && --depth == 0) break;
+        }
+        if (text[open] == '(' && open > mark + 1 && static_cast<unsigned char>(text[open - 1]) > ' ') forms.push_back(text.substr(0, open));
+    }
+    return true;
+}
+
+/// An object by what results show of it: its `$ref` as text, with its name or not, or a literal with that `$ref`. False: another
+/// value; true with a missing `found`: a reference that names no object of use (`why`).
+bool referenced(Exec& x, const Value& v, const TypeDescriptor* target, Value& found, std::string& why) {
+    found = Value::missing();
+    const bool literal = v.is_map() && v.map().object_literal();
+    if (!literal && !v.is_string()) return false;
+    const bool any = !target || (target->kind == TypeKind::Scalar && target->scalar == ScalarKind::Any);
+    if (any) {
+        if (!literal) return false;
+    } else {
+        if (target->kind != TypeKind::Object) return false;
+        const TypeView view = x.view(target);
+        if (literal ? view.find("$ref") != nullptr : !view.id() && !view.host_identity() && x.adapters_for(target, Capability::Coerce).empty()) return false;
+    }
+    Value text = v;
+    if (literal && (v.map().find(Value::string("$ref"), text) != MapLookup::Found || !text.is_string())) return false;
+    std::string type;
+    std::vector<std::string> forms;
+    bool named = false;
+    if (!reference_text(text.as_string(), type, forms, named)) return false;
+    Value o = Value::missing();
+    for (const std::string& form : forms) {
+        o = x.resolve_exact_ref(form, why);
+        if (!o.is_missing()) break;
+    }
+    if (o.is_missing())
+        return (!any && (literal || named)) ||
+               x.any_object_type(type, [&](const TypeDescriptor& t) { return x.view(&t).host_identity() || (!any && t.derives_from(target)); });
+    if (!any && !is_instance_of(o, target) && x.adapters_for(target, Capability::Coerce).empty()) {
+        why = x.ref_of(o) + " is no " + target->name;
+        return true;
+    }
+    if (literal) {
+        bool ok = true;
+        v.map().for_each([&](const Value& k, const Value&) {
+            const std::string key = to_text(k);
+            if (key == "$ref" || key == "name") return true;  // the name only says which it is
+            why = "a literal with $ref is that object and changes nothing of it: leave out '" + key + "' (set changes it)";
+            return ok = false;
+        });
+        if (!ok) return true;
+    }
+    found = o;
+    return true;
+}
+
 std::optional<Value> coerce_impl(Exec& x, const Value& v, const TypeDescriptor* target, bool nullable, std::string& why, bool probe, int& depth,
                                  const Value& outer) {
     depth = 0;
@@ -661,8 +914,17 @@ std::optional<Value> coerce_impl(Exec& x, const Value& v, const TypeDescriptor* 
     }
     if (v.is_null()) {
         if (nullable || !target || (target->kind == TypeKind::Scalar && target->scalar == ScalarKind::Any)) return Value::null();
+        Value adapted;
+        if (adapter_null(x, v, target, adapted)) return adapted;
         why = "null is not allowed for " + target->friendly_name();
         return std::nullopt;
+    }
+    // A destroyed object that a host's function hands over arrives as it reads (spec §13).
+    if (x.is_dead(v)) return coerce_impl(x, Value::null(), target, nullable, why, probe, depth, outer);
+    Value object;
+    if (referenced(x, v, target, object, why)) {
+        if (object.is_missing()) return std::nullopt;
+        return coerce_impl(x, object, target, nullable, why, probe, depth, outer);
     }
     if (!target || (target->kind == TypeKind::Scalar && target->scalar == ScalarKind::Any)) return v;
     // Values already of the target type bypass adapters.
@@ -737,7 +999,14 @@ std::optional<Value> coerce_impl(Exec& x, const Value& v, const TypeDescriptor* 
                             return std::nullopt;
                         }
                     }
-                    if (target->scalar == ScalarKind::Single) d = to_single(d);
+                    if (target->scalar == ScalarKind::Single) {
+                        const float f = to_single(d);
+                        if (std::isinf(f) && !std::isinf(d)) {
+                            why = "out of range for " + target->friendly_name();
+                            return std::nullopt;
+                        }
+                        d = f;
+                    }
                     return Value::number(d, target);
                 }
                 default: return v;
@@ -746,12 +1015,12 @@ std::optional<Value> coerce_impl(Exec& x, const Value& v, const TypeDescriptor* 
             if (v.is_string()) {
                 // Enum name resolution (spec §8): exact, qualified, case-insensitive, entry prefix; ambiguity refused.
                 TypeDescriptor::EnumMatch m = target->enum_resolve(v.as_string());
-                if (m.status == TypeDescriptor::EnumMatch::Found && target->enum_defined(m.value)) return Value::enumeration(target, m.value);
+                if (m.status == TypeDescriptor::EnumMatch::Found && enum_value_ok(x, *target, m.value)) return Value::enumeration(target, m.value);
                 why = m.status == TypeDescriptor::EnumMatch::Found ? target->enum_expected() : m.why;
                 return std::nullopt;
             }
             double d;
-            if (try_number(v, d) && std::floor(d) == d && target->enum_defined(static_cast<int64_t>(d)))
+            if (try_number(v, d) && std::floor(d) == d && std::fabs(d) < 9007199254740992.0 && enum_value_ok(x, *target, static_cast<int64_t>(d)))
                 return Value::enumeration(target, static_cast<int64_t>(d));
             why = target->enum_expected();
             return std::nullopt;
@@ -909,8 +1178,11 @@ QueryResult run_set(Exec& x, Compiler& c, Encoder& enc, Stream& stream, const St
                 throw RqlException(nv.error_code() == "stale-ref" ? "stale-ref" : "coercion-failed",
                                    "value for '" + label + "' on " + item_ref + " failed: " +
                                        (nv.error_detail().empty() ? nv.error_code() : nv.error_detail()));
-            Value container, owner;
-            Slot slot = resolve(x, root, segs, container, owner);
+            std::vector<Value> containers;
+            std::vector<std::string> steps;
+            Value owner;
+            Slot slot = resolve(x, root, segs, containers, steps, owner);
+            const Value container = containers.back();
             if (holder_owns && owner.is_map()) owner = origin->holder;
             check_writable(x, slot, label, root, "");
             std::string why;
@@ -929,13 +1201,42 @@ QueryResult run_set(Exec& x, Compiler& c, Encoder& enc, Stream& stream, const St
                 rejected = slot.validate(container, *coerced);
             if (!rejected.empty())
                 throw RqlException("invalid-value", "invalid value " + value_text(nv) + " for '" + label + "' on " + item_ref + ": " + rejected);
-            writes.push_back({root, &segs, label, snapshot(safe_get(slot, container, label)), *coerced, owner, item, origin ? x.ref_of(owner) : item_ref, owned, *coerced});
+            Value old = slot.can_read() ? snapshot(safe_get(slot, container, label)) : Value::null();
+            // A wrapper reads null where there is no value (spec §13 "Members"): null could not be put back.
+            if ((old.is_null() || old.is_missing()) && slot.can_read() && slot.kind == Slot::Member && slot.member->wrapped && !slot.nullable && slot.type &&
+                (slot.type->kind == TypeKind::Enum || slot.type->kind == TypeKind::Struct || (slot.type->kind == TypeKind::Scalar && slot.type->scalar != ScalarKind::Any)))
+                throw RqlException("invalid-value", "invalid value " + value_text(nv) + " for '" + label + "' on " + item_ref +
+                                                        ": the member has no value now, which a failed change could not restore");
+            Value put_back = old;
+            writes.push_back({root, &segs, label, std::move(old), *coerced, owner, item,
+                              origin ? x.ref_of(owner) : item_ref, owned, *coerced, !slot.can_read(), std::move(containers), std::move(steps), std::move(put_back)});
         }
     }
 
+    // A part of something that the same set assigns before it (write-only members are written last) would be written into another
+    // object than the one that was checked, and put back into it (spec §8). Parts of a struct are parts of the same owner.
+    auto same_object = [](const Value& a, const Value& b) { return a.is_object() && b.is_object() && a.ptr() == b.ptr(); };
+    std::unordered_map<const void*, std::vector<size_t>> by_item;  // only writes from one object can be parts of each other
+    for (size_t i = 0; i < writes.size(); ++i)
+        if (writes[i].item.is_object()) by_item[writes[i].item.ptr()].push_back(i);
+    for (auto& group : by_item)
+        for (size_t i : group.second) {
+            const PlannedWrite& w = writes[i];
+            if (w.steps.size() == 1) continue;
+            for (size_t k : group.second) {
+                const PlannedWrite& o = writes[k];
+                if (o.write_only || (!w.write_only && k >= i) || o.steps.size() >= w.steps.size()) continue;
+                if (!std::equal(o.steps.begin(), o.steps.end(), w.steps.begin())) continue;
+                if (!w.write_only && o.planned.is_struct() && w.containers.back().is_struct() && same_object(o.owner, w.owner)) continue;
+                throw RqlException("invalid-plan", w.write_only ? "'" + w.label + "' is write-only and written last, but '" + o.label + "' is assigned in the same set; nothing was changed"
+                                                                : "'" + w.label + "' is a part of '" + o.label + "', which is assigned before it in the same set; nothing was changed",
+                                   "use two statements, in the order you mean");
+            }
+        }
+
     auto to_records = [&] {
         std::vector<MutationRecord> out;
-        for (auto& w : writes) out.push_back({w.target, w.owner, w.label, w.old_value, w.new_value, nullptr, {}});
+        for (auto& w : writes) out.push_back({w.target, w.owner, w.label, w.old_value, w.new_value, nullptr, {}, !w.write_only});
         return out;
     };
     std::vector<MutationRecord> records;  // built once, shared by the batch validator and both hooks
@@ -944,23 +1245,40 @@ QueryResult run_set(Exec& x, Compiler& c, Encoder& enc, Stream& stream, const St
     if (!has_hooks(x)) records.clear();
     before_write(x, records);
     if (!x.options.dry_run) {
+        // Write-only members last: they cannot be restored, so everything that can fail before them does (spec §8).
+        std::vector<PlannedWrite*> order;
+        for (bool write_only : {false, true})
+            for (auto& w : writes)
+                if (w.write_only == write_only) order.push_back(&w);
         size_t applied = 0;
+        auto restore = [&](PlannedWrite& w) { return !capture_failure([&] { assign(x, w.item, *w.segments, w.put_back); }); };
         std::optional<std::string> failure = capture_failure([&] {
-            for (; applied < writes.size(); ++applied) assign(x, writes[applied].item, *writes[applied].segments, writes[applied].new_value);
+            for (; applied < order.size(); ++applied) assign(x, order[applied]->item, *order[applied]->segments, order[applied]->new_value, order[applied]);
         });
         if (failure) {
             // The failed write itself is restored too: adapter setters may change state before throwing.
-            const bool self_restored =
-                !capture_failure([&] { assign(x, writes[applied].item, *writes[applied].segments, writes[applied].old_value); });
-            size_t rollback_failures = 0;
+            PlannedWrite& failed = *order[applied];
+            const bool self_restored = !failed.write_only && (failed.refused || restore(failed));
+            size_t rollback_failures = 0, lost = 0;
+            std::vector<std::string> lost_labels;  // write-only ones that were written
+            for (size_t k = 0; k < applied; ++k)
+                if (order[k]->write_only) {
+                    ++lost;
+                    if (std::find(lost_labels.begin(), lost_labels.end(), order[k]->label) == lost_labels.end()) lost_labels.push_back(order[k]->label);
+                }
             for (size_t k = applied; k-- > 0;)
-                if (capture_failure([&] { assign(x, writes[k].item, *writes[k].segments, writes[k].old_value); })) ++rollback_failures;
+                if (!order[k]->write_only && !restore(*order[k])) ++rollback_failures;
+            const std::string restorable = std::to_string(applied - lost);
             std::string rolled = rollback_failures == 0
-                                     ? std::to_string(applied) + " earlier write(s) were rolled back"
-                                     : "rolling back " + std::to_string(applied) + " earlier write(s) FAILED for " +
+                                     ? restorable + " earlier write(s) were rolled back"
+                                     : "rolling back " + restorable + " earlier write(s) FAILED for " +
                                            std::to_string(rollback_failures) + " of them - state may be partially modified";
-            if (!self_restored) rolled += "; restoring '" + writes[applied].label + "' itself also failed, so it may be partially modified";
-            throw RqlException("coercion-failed", "write '" + writes[applied].label + "' failed (" + *failure + "); " + rolled);
+            if (lost > 0)
+                rolled += "; " + std::to_string(lost) + " earlier write(s) to write-only members (" + join(lost_labels, ", ") +
+                          ") could NOT be restored: they have no readable old value";
+            if (failed.write_only) rolled += "; '" + failed.label + "' is write-only, so what it changed before it failed could not be restored";
+            else if (!self_restored) rolled += "; restoring '" + failed.label + "' itself also failed, so it may be partially modified";
+            throw RqlException("coercion-failed", "write '" + failed.label + "' failed (" + *failure + "); " + rolled);
         }
         // The receipt (and the committed hook) report what the host stored, which a setter may have clamped (spec §8).
         for (size_t k = 0; k < writes.size(); ++k) {
@@ -975,11 +1293,11 @@ QueryResult run_set(Exec& x, Compiler& c, Encoder& enc, Stream& stream, const St
     int64_t unchanged = 0;
     for (auto& w : writes) {
         // A write the host refused or clamped back to the old value stays listed.
-        if (rql_equal(x, w.old_value, w.planned) == std::optional<bool>(true) && rql_equal(x, w.old_value, w.new_value) == std::optional<bool>(true)) {
+        if (!w.write_only && rql_equal(x, w.old_value, w.planned) == std::optional<bool>(true) && rql_equal(x, w.old_value, w.new_value) == std::optional<bool>(true)) {
             ++unchanged;
             continue;
         }
-        rows.push_back({Value::string(w.ref), Value::string(w.label), w.old_value, w.new_value});
+        rows.push_back({Value::string(w.ref), Value::string(w.label), w.write_only ? Value::string("(write-only)") : w.old_value, w.new_value});
     }
     QueryResult r = enc.rows({"$ref", "member", "old", "new"}, rows, "changes");
     r.dry_run = x.options.dry_run;
@@ -1138,9 +1456,9 @@ size_t min_arity(const std::vector<ParamDescriptor>& ps) {
 /// side-effect-free can_coerce and the first that passes is coerced for real (the next is tried only when that fails); a
 /// single object literal that no overload took binds by parameter name. A failure (null result) sets `why`: a host policy
 /// denial met on the way (`denied` true), else the best-matching candidate's reason.
-const MethodDescriptor* resolve_overload(Exec& x, const TypeDescriptor& type, const std::vector<const MethodDescriptor*>& candidates,
-                                         const std::vector<Value>& given, std::vector<Value>& coerced, std::string& why, bool& denied,
-                                         const Value& outer) {
+const MethodDescriptor* resolve_once(Exec& x, const TypeDescriptor& type, const std::vector<const MethodDescriptor*>& candidates,
+                                     const std::vector<Value>& given, std::vector<Value>& coerced, std::string& why, bool& denied,
+                                     const Value& outer) {
     std::vector<Miss> misses;
     std::string denial;
     // Checks every bound value without side effects, then coerces them for real; a policy denial is remembered, not raised,
@@ -1251,6 +1569,24 @@ const MethodDescriptor* resolve_overload(Exec& x, const TypeDescriptor& type, co
     for (auto* m : tied) parts.push_back(type.signature(*m->method) + ": " + m->why);
     why = "no overload fits: " + join(parts, "; ");
     return nullptr;
+}
+
+/// First without the conversions added later, so a call that resolved before resolves the same way (spec §8).
+const MethodDescriptor* resolve_overload(Exec& x, const TypeDescriptor& type, const std::vector<const MethodDescriptor*>& candidates,
+                                         const std::vector<Value>& given, std::vector<Value>& coerced, std::string& why, bool& denied,
+                                         const Value& outer) {
+    struct Strict {
+        Exec& x;
+        bool before = x.strict_conversions;
+        ~Strict() { x.strict_conversions = before; }
+    };
+    x.conversion_skipped = false;
+    {
+        Strict scope{x};
+        x.strict_conversions = true;
+        if (auto* m = resolve_once(x, type, candidates, given, coerced, why, denied, outer)) return m;
+    }
+    return x.conversion_skipped ? resolve_once(x, type, candidates, given, coerced, why, denied, outer) : nullptr;
 }
 
 }  // namespace

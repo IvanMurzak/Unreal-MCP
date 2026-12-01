@@ -95,7 +95,7 @@ bool key_number(const Value& key, double& out) {
 bool key_integral(const Value& key, double lo, double hi, double& out) {
     double d = 0;
     if (!key_number(key, d) || !std::isfinite(d)) return false;
-    d = std::nearbyint(d);  // Convert.ChangeType rounds half to even
+    if (std::floor(d) != d) return false;  // a fraction is no key of an integer (spec §8)
     if (d < lo || d > hi) return false;
     out = d;
     return true;
@@ -182,17 +182,17 @@ void* TypeDescriptor::downcast_from(const TypeDescriptor* base_type, void* p) co
     return p;
 }
 
-// Identity and display are read implicitly (every $ref and summary), so never explicit-only members (spec §13).
+// Identity and display are read implicitly (every $ref and summary), so never explicit-only or write-only members (spec §13).
 const MemberDescriptor* TypeDescriptor::id_member_in(const std::vector<MemberDescriptor>& list) const {
     if (kind != TypeKind::Object) return nullptr;
     if (id_explicit) {
         if (id_name.empty()) return nullptr;
         for (auto& m : list)
-            if (m.name == id_name) return m.explicit_only ? nullptr : &m;
+            if (m.name == id_name) return m.implicit() ? &m : nullptr;
         return nullptr;
     }
     for (auto& m : list) {
-        if (!m.explicit_only && m.name == "Id" && m.type && m.type->kind == TypeKind::Scalar &&
+        if (m.implicit() && m.name == "Id" && m.type && m.type->kind == TypeKind::Scalar &&
             (m.type->scalar == ScalarKind::Integer || m.type->scalar == ScalarKind::String))
             return &m;
     }
@@ -204,11 +204,11 @@ const MemberDescriptor* TypeDescriptor::display_member_in(const std::vector<Memb
     if (display_explicit) {
         if (display_name.empty()) return nullptr;
         for (auto& m : list)
-            if (m.name == display_name) return m.explicit_only ? nullptr : &m;
+            if (m.name == display_name) return m.implicit() ? &m : nullptr;
         return nullptr;
     }
     for (auto& m : list)
-        if (!m.explicit_only && m.name == "Name" && m.type && m.type->scalar == ScalarKind::String) return &m;
+        if (m.implicit() && m.name == "Name" && m.type && m.type->scalar == ScalarKind::String) return &m;
     return nullptr;
 }
 

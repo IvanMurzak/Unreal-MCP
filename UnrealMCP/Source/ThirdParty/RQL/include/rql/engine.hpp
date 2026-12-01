@@ -52,6 +52,8 @@ struct MutationRecord {
     Value new_value;     // set only: planned value (before_write), read-back value (committed)
     const MethodDescriptor* method = nullptr;  // call only
     std::vector<Value> args;                   // call only: the coerced arguments (defaults filled in)
+    /// False when the written member is write-only (spec §3): old_value is null, and writing it back cannot undo the change.
+    bool old_known = true;
 };
 using MutationHook = std::function<void(const std::vector<MutationRecord>& records)>;
 /// Batch validation: a refusal reason, or "" to accept.
@@ -128,6 +130,8 @@ struct EngineDefaults {
     int max_depth = 16;
     int timeout_ms = 2000;
     int max_output_bytes = 65536;
+    /// The size of one value, an item or a cell (spec §6 "Size of a value"); a request's budgets.maxOutputBytes replaces it.
+    int max_value_bytes = 32768;
     int default_recurse_depth = 8;
     int hard_max_visited = 5000000;
     int hard_max_rows = 10000;
@@ -292,6 +296,8 @@ private:
     std::vector<const TypeDescriptor*> subtypes_named(const TypeDescriptor* target, const std::string& name) const;
     /// The names subtypes_named accepts for `target`: what a misspelt "$type" is compared with (spec §4.5, §10).
     std::vector<std::string> subtype_names(const TypeDescriptor* target) const;
+    /// Whether an object type registered under this name is such a type.
+    bool any_object_type(const std::string& name, const std::function<bool(const TypeDescriptor&)>& of) const;
     /// The per-target index of subtypes_named; the caller holds subtypes_mutex_.
     const std::unordered_map<std::string, std::vector<const TypeDescriptor*>>& subtype_index_locked(const TypeDescriptor* target) const;
     /// Some adapter, or a type exclusion that actually removes a member of a registered type: only then
@@ -319,6 +325,7 @@ private:
     /// "#id" part of a stable reference: adapter stable_id first, then the id member; nullopt = none.
     std::optional<std::string> stable_id_of(const Value& object, detail::Exec* x);
     Value resolve_ref(const std::string& reference, std::string& error, detail::Exec* x);
+    Value resolve_exact_ref(const std::string& reference, std::string& error, detail::Exec* x);
     /// `fallback`: the trimmed display form, tried when the exact text does not resolve (stable refs of the
     /// same type are matched in ONE source-search pass, exact id preferred).
     Value resolve_ref_core(const std::string& reference, std::string& error, detail::Exec* x, const std::string* fallback);
