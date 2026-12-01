@@ -457,6 +457,11 @@ std::optional<int> rql_compare(Exec& x, const Value& a, const Value& b) {
         if (b.is_string() && a.type()->enum_parse(b.as_string(), ev)) return cmp_double(va, static_cast<double>(ev));
         return std::nullopt;
     }
+    if (b.is_enum()) {
+        int64_t ev = 0;
+        if (a.is_string() && b.type()->enum_parse(a.as_string(), ev)) return cmp_double(static_cast<double>(ev), static_cast<double>(b.enum_value()));
+        return std::nullopt;
+    }
     if (a.is_string() && b.is_string()) {
         int c = a.as_string().compare(b.as_string());
         return c < 0 ? -1 : (c > 0 ? 1 : 0);
@@ -717,6 +722,8 @@ const TypeDescriptor* scalar_type_of(const Value& v) {
 
 }  // namespace
 
+constexpr int kMaxMapDepth = 32;  // lists a member is read through, one in another
+
 Value member_of(Exec& x, const Value& v, MemberSite& site) {
     if (v.is_null()) return Value::missing();
     if (v.is_absent()) return v;
@@ -727,6 +734,8 @@ Value member_of(Exec& x, const Value& v, MemberSite& site) {
                 return Value::number(static_cast<double>(v.list().size()));
             }
             // Implicit map over elements, flattening one level (spec §3).
+            if (x.map_depth >= kMaxMapDepth) return Value::missing();  // a list that holds itself
+            struct Nested { int& d; explicit Nested(int& v) : d(++v) {} ~Nested() { --d; } } nested(x.map_depth);
             std::vector<Value> out;
             auto& l = v.list();
             size_t n = l.size();
@@ -785,6 +794,11 @@ Value member_of(Exec& x, const Value& v, MemberSite& site) {
                 }
                 site.cached_type = t;
                 site.cached_member = m;
+            }
+            if (!m->can_read()) {
+                site.refused = "member '" + m->name + "' of " + t->name + " is write-only: it can be set, never read";
+                if (!site.guarded) x.warn_once("writeonly-member", site.refused);
+                return Value::error("writeonly-member", site.refused);
             }
             ++site.hits;
             ++x.members_read;

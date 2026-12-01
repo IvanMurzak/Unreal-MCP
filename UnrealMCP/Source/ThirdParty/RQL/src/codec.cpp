@@ -559,12 +559,13 @@ Stage read_stage(const Json& s) {
 }  // namespace
 
 namespace {
+constexpr int kMaxExprDepth = 100;  // spec §11
 thread_local int g_expr_depth = 0;
 struct DepthGuard {
     DepthGuard() {
-        if (++g_expr_depth > 128) {
+        if (++g_expr_depth > kMaxExprDepth) {
             --g_expr_depth;
-            invalid("expression nesting exceeds 128 levels");
+            invalid("expression nesting exceeds " + std::to_string(kMaxExprDepth) + " levels");
         }
     }
     ~DepthGuard() { --g_expr_depth; }

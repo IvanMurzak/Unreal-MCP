@@ -22,13 +22,18 @@ MemberDescriptor& MemberTable::member(const std::string& name) {
     throw std::logic_error("type " + type_.name + " has no member '" + name + "' to configure");
 }
 
+MemberDescriptor* MemberTable::configurable(const std::string& name) {
+    if (!contains(name) && std::find(removed_.begin(), removed_.end(), name) != removed_.end()) return nullptr;
+    return &member(name);
+}
+
 MemberTable& MemberTable::add(std::string name, const TypeDescriptor* type, Getter get, Setter set, Validator validate,
                               std::string description, bool owning, bool nullable) {
     if (name.empty()) throw std::logic_error("virtual member name required");
-    if (!get) throw std::logic_error("virtual member '" + name + "' needs a getter");
+    if (!get && !set) throw std::logic_error("virtual member '" + name + "' needs a getter or a setter");
     if (set && type_.kind == TypeKind::Struct && !writes_through_)
         throw std::logic_error("virtual setters on value type " + type_.name +
-                               " would write to a copy; expose a writable field instead (or mark the type writes_through if it is a handle)");
+                               " would write to a copy; expose a writable field instead, wrap an existing one (wrap) (or mark the type writes_through if it is a handle)");
     MemberDescriptor m;
     m.name = std::move(name);
     m.type = type;
@@ -49,7 +54,7 @@ MemberTable& MemberTable::add(std::string name, const TypeDescriptor* type, Gett
             if (!p) throw std::logic_error("cannot view " + from->name + " as " + to->name);
             return p;
         };
-        m.getter = [up, get = std::move(get)](void* self) { return get(up(self)); };
+        if (get) m.getter = [up, get = std::move(get)](void* self) { return get(up(self)); };
         if (set) m.setter = [up, set = std::move(set)](void* self, const Value& v) { set(up(self), v); };
         if (validate) m.validate = [up, validate = std::move(validate)](void* self, const Value& v) { return validate(up(self), v); };
     }
@@ -60,6 +65,27 @@ MemberTable& MemberTable::add(std::string name, const TypeDescriptor* type, Gett
         }
     }
     members_.push_back(std::move(m));
+    return *this;
+}
+
+MemberTable& MemberTable::wrap(const std::string& name, WrapGetter get, WrapSetter set, Validator validate) {
+    MemberDescriptor* wrapped = configurable(name);
+    if (!wrapped) return *this;
+    MemberDescriptor& m = *wrapped;
+    const auto up = upcaster();  // the callbacks see the adapter's target, the member's own accessors the configured type
+    m.wrapped = m.wrapped || (get && m.getter);
+    const auto view = [up](void* self) { return up ? up(self) : self; };
+    if (get && m.getter)
+        m.getter = [view, get = std::move(get), own = std::move(m.getter)](void* self) { return get(view(self), [&] { return own(self); }); };
+    if (set && m.setter)
+        m.setter = [view, set = std::move(set), own = std::move(m.setter)](void* self, const Value& v) {
+            set(view(self), v, [&](const Value& w) { own(self, w); });
+        };
+    if (validate)
+        m.validate = [view, validate = std::move(validate), own = std::move(m.validate)](void* self, const Value& v) {
+            std::string rejected = validate(view(self), v);
+            return rejected.empty() && own ? own(self, v) : rejected;
+        };
     return *this;
 }
 
@@ -159,12 +185,18 @@ MemberTable& MemberTable::mixed_map(std::string name, VirtualMapAdapter::Keys ke
 }
 
 MemberTable& MemberTable::hide_where(const std::function<bool(const MemberDescriptor&)>& hide) {
-    members_.erase(std::remove_if(members_.begin(), members_.end(), [&](const MemberDescriptor& m) { return hide(m); }), members_.end());
+    const auto drop = [&](const MemberDescriptor& m) {
+        if (!hide(m)) return false;
+        removed_.push_back(m.name);
+        return true;
+    };
+    members_.erase(std::remove_if(members_.begin(), members_.end(), drop), members_.end());
     return *this;
 }
 
 MemberTable& MemberTable::copy_on_read(const std::vector<std::string>& names) {
-    for (auto& n : names) member(n).copy_on_read = true;
+    for (auto& n : names)
+        if (auto* m = configurable(n)) m->copy_on_read = true;
     return *this;
 }
 
@@ -223,13 +255,8 @@ std::string VirtualMapAdapter::validate_entry(const Value& key, const Value& val
 
 MemberTable& MemberTable::retain(const std::vector<std::string>& names, bool keep) {
     // A misspelt name would silently leave a member exposed (e.g. hide({"Pasword"})): all-or-error.
-    for (auto& n : names) member(n);
-    members_.erase(std::remove_if(members_.begin(), members_.end(),
-                                  [&](const MemberDescriptor& m) {
-                                      bool named = std::find(names.begin(), names.end(), m.name) != names.end();
-                                      return named != keep;
-                                  }),
-                   members_.end());
+    for (auto& n : names) configurable(n);
+    hide_where([&](const MemberDescriptor& m) { return (std::find(names.begin(), names.end(), m.name) != names.end()) != keep; });
     return *this;
 }
 
@@ -237,22 +264,25 @@ MemberTable& MemberTable::hide(const std::vector<std::string>& names) { return r
 MemberTable& MemberTable::only(const std::vector<std::string>& names) { return retain(names, true); }
 
 MemberTable& MemberTable::read_only(const std::vector<std::string>& names) {
-    for (auto& n : names) member(n).readonly = true;
+    for (auto& n : names)
+        if (auto* m = configurable(n)) m->readonly = true;
     return *this;
 }
 
 MemberTable& MemberTable::reference(const std::vector<std::string>& names) {
-    for (auto& n : names) member(n).owning = false;
+    for (auto& n : names)
+        if (auto* m = configurable(n)) m->owning = false;
     return *this;
 }
 
 MemberTable& MemberTable::explicit_only(const std::vector<std::string>& names) {
-    for (auto& n : names) member(n).explicit_only = true;
+    for (auto& n : names)
+        if (auto* m = configurable(n)) m->explicit_only = true;
     return *this;
 }
 
 MemberTable& MemberTable::describe(const std::string& name, std::string description) {
-    member(name).description = std::move(description);
+    if (auto* m = configurable(name)) m->description = std::move(description);
     return *this;
 }
 
@@ -269,7 +299,7 @@ int adapter_rank(const TypeAdapter& adapter, const TypeDescriptor& type) {
     return -1;
 }
 
-Json EncodeContext::encode_value(const Value& v) const { return encoder_->encode(v, depth_ + 1); }
+Json EncodeContext::encode_value(const Value& v) const { return encoder_->encode_nested(v, depth_ + 1); }
 Json EncodeContext::summary(const Value& object) const { return encoder_->summary(object); }
 
 namespace detail {
@@ -360,16 +390,12 @@ std::unique_ptr<AdaptedType> build_adapted(TypeRegistry& registry, const TypeDes
         // explicit-only; an adapter may choose them by name.
         auto by_name = [&](const std::string& n) -> const MemberDescriptor* {
             for (auto& m : a->members)
-                if (m.name == n) return m.explicit_only ? nullptr : &m;
+                if (m.name == n) return m.implicit() ? &m : nullptr;
             return nullptr;
         };
+        a->identity_chosen = !table.identity_name().empty();
         a->id = table.identity_name().empty() ? type.id_member_in(a->members) : by_name(table.identity_name());
         a->display = table.display_name().empty() ? type.display_member_in(a->members) : by_name(table.display_name());
-        for (auto& m : a->members) {
-            if (m.explicit_only) a->has_explicit_only = true;
-            else a->implicit.push_back(m);
-        }
-        if (!a->has_explicit_only) a->implicit.clear();
     }
     return a;
 }

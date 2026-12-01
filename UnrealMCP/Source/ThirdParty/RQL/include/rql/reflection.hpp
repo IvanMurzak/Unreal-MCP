@@ -18,6 +18,7 @@
 #include <cstdint>
 #include <deque>
 #include <functional>
+#include <limits>
 #include <map>
 #include <memory>
 #include <optional>
@@ -67,15 +68,19 @@ struct MemberDescriptor {
     bool nullable = false;   // optional<T>, pointers, smart pointers
     bool owning = true;      // false: non-owning reference (not followed by generic recurse)
     bool readonly = false;   // never writable through RQL
-    Getter getter;
+    Getter getter;           // empty: write-only (can be set, never read; spec §3)
     Setter setter;           // empty: not writable
     std::function<bool()> assignable;  // optional runtime check (e.g. owning pointers are never assignable)
     std::string description;
     bool explicit_only = false;  // read only when a path names it (adapters, spec §13)
+    bool wrapped = false;        // an adapter replaced the getter, which may give null whatever the type (spec §13)
     bool copy_on_read = false;   // getter returns a copy: writes into it are assigned back via the setter (spec §13)
     /// Adapter validation before any write: returns a rejection reason, empty = accept.
     Validator validate;
 
+    bool can_read() const { return static_cast<bool>(getter); }
+    /// Read implicitly (results, recursion, ref search, identity): neither explicit-only nor write-only.
+    bool implicit() const { return can_read() && !explicit_only; }
     bool has_setter() const { return setter && !readonly && (!assignable || assignable()); }
 };
 
@@ -127,6 +132,9 @@ public:
     bool id_explicit = false, display_explicit = false;
 
     std::vector<std::pair<std::string, int64_t>> enum_values;
+    /// The values an enum may have besides its entries (spec §8): those of its underlying type, where the enum can hold all
+    /// of them (a scoped enum). Empty (min > max): only its entries, which is all a runtime-built descriptor says by default.
+    int64_t enum_min = 0, enum_max = -1;
     /// Host alias names of enum entries (spec §8 enum name resolution), e.g. an editor's display names ("Fill" for
     /// HAlign_Fill): alias → entry value. They resolve like entry names (exactly, then ignoring case) in writes, map keys
     /// and comparisons; encoding keeps the entry name.
@@ -361,6 +369,10 @@ struct Traits<bool, void> {
     static Value get(TypeRegistry&, const bool& v) { return Value::boolean(v); }
     static void set(TypeRegistry&, bool& dst, const Value& v) { dst = v.as_bool(); }
     static bool key_from(TypeRegistry&, const Value& k, bool& out) {
+        if (k.is_string()) {  // as a key is shown
+            out = k.as_string() == "true";
+            return out || k.as_string() == "false";
+        }
         if (!k.is_number() && !k.is_bool()) return false;
         out = k.is_bool() ? k.as_bool() : k.as_number() != 0;
         return true;
@@ -411,9 +423,16 @@ struct Traits<T, std::enable_if_t<std::is_enum_v<T>>> {
     static bool key_from(TypeRegistry& r, const Value& k, T& out) {
         int64_t e = 0;
         if (k.is_enum() && k.type() == r.descriptor<T>()) e = k.enum_value();
-        else if (k.is_number()) e = static_cast<int64_t>(k.as_number());
+        else if (k.is_number()) {
+            const double d = k.as_number();
+            if (!(d > -9007199254740992.0 && d < 9007199254740992.0)) return false;
+            e = static_cast<int64_t>(d);
+            if (static_cast<double>(e) != d) return false;
+        }
         else if (k.is_string()) { if (!r.descriptor<T>()->enum_parse(k.as_string(), e)) return false; }
         else return false;
+        const TypeDescriptor* t = r.descriptor<T>();
+        if (!t->enum_defined(e) && (e < t->enum_min || e > t->enum_max)) return false;
         out = static_cast<T>(e);
         return true;
     }
@@ -639,6 +658,18 @@ struct Traits<std::unordered_map<K, V, H, E, A>, void> : MapTraits<std::unordere
 
 // ---------------------------------------------------------------- builders
 
+namespace detail {
+/// The setter of a typed property: converts the value, then s(T&, R).
+template <class T, class R, class S>
+Setter typed_setter(TypeRegistry& registry, S s) {
+    return [r = &registry, s = std::move(s)](void* self, const Value& v) {
+        R tmp{};
+        Traits<R>::set(*r, tmp, v);
+        s(*static_cast<T*>(self), std::move(tmp));
+    };
+}
+}  // namespace detail
+
 template <class T>
 class ClassBuilder {
 public:
@@ -655,8 +686,10 @@ public:
         auto up = d_->to_base;
         for (const MemberDescriptor& m : b->members) {
             MemberDescriptor c = m;
-            Getter g = m.getter;
-            c.getter = [g, up](void* self) { return g(up(self)); };
+            if (m.getter) {
+                Getter g = m.getter;
+                c.getter = [g, up](void* self) { return g(up(self)); };
+            }
             if (m.setter) {
                 Setter s = m.setter;
                 c.setter = [s, up](void* self, const Value& v) { s(up(self), v); };
@@ -725,13 +758,23 @@ public:
         using R = std::decay_t<decltype(g(std::declval<T&>()))>;
         property(name, g);
         TypeRegistry* r = r_;
-        MemberDescriptor& m = d_->members.back();
-        m.setter = [r, s](void* self, const Value& v) {
-            R tmp{};
-            Traits<R>::set(*r, tmp, v);
-            s(*static_cast<T*>(self), std::move(tmp));
-        };
+        MemberDescriptor& m = last();
+        m.setter = detail::typed_setter<T, R>(*r, std::move(s));
         m.assignable = [r]() { return Traits<R>::assignable(*r); };
+        return *this;
+    }
+
+    /// Write-only property (spec §3): s(T&, R) sets it, nothing reads it.
+    template <class R, class S>
+    ClassBuilder& write_only(std::string name, S s) {
+        TypeRegistry* r = r_;
+        MemberDescriptor m;
+        m.name = std::move(name);
+        m.type = Traits<R>::type(*r);
+        m.nullable = Traits<R>::nullable;
+        m.setter = detail::typed_setter<T, R>(*r, std::move(s));
+        m.assignable = [r]() { return Traits<R>::assignable(*r); };
+        add(std::move(m));
         return *this;
     }
 
@@ -822,13 +865,18 @@ private:
     TypeRegistry* r_;
     TypeDescriptor* d_;
 
+    std::string last_;  // the member added last (modifiers)
+
     MemberDescriptor& last() {
         // Builder misuse (modifier before any member) must not throw: modify a scratch descriptor.
         static thread_local MemberDescriptor scratch;
+        for (auto& m : d_->members)
+            if (m.name == last_) return m;  // an override stays in its base's place
         return d_->members.empty() ? scratch : d_->members.back();
     }
 
     void add(MemberDescriptor m) {
+        last_ = m.name;
         for (auto& existing : d_->members) {
             if (existing.name == m.name) { existing = std::move(m); return; }  // override keeps base order
         }
@@ -936,6 +984,12 @@ EnumBuilder<T> TypeRegistry::enumeration(std::string name) {
     d->name = std::move(name);
     d->friendly = d->name;
     d->kind = TypeKind::Enum;
+    // An unscoped enum without a fixed underlying type cannot hold every value of it (undefined behaviour).
+    if constexpr (!std::is_convertible_v<T, std::underlying_type_t<T>>) {
+        using U = std::underlying_type_t<T>;
+        d->enum_min = std::is_signed_v<U> ? static_cast<int64_t>(std::numeric_limits<U>::min()) : 0;
+        d->enum_max = sizeof(U) == 8 ? std::numeric_limits<int64_t>::max() : static_cast<int64_t>(std::numeric_limits<U>::max());
+    }
     mark_registered(d);
     return EnumBuilder<T>(*this, *d);
 }

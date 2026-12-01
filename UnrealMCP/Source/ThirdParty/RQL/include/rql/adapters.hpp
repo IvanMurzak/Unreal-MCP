@@ -120,10 +120,19 @@ public:
     bool contains(const std::string& name) const;
 
     /// Add (or replace) a virtual member. `self` passed to get/set/validate is a pointer to the
-    /// ADAPTER's target type (upcast from the configured type). set empty = read-only. Virtual
+    /// ADAPTER's target type (upcast from the configured type). set empty = read-only; get empty = write-only (spec §3). Virtual
     /// members are non-owning by default (computed values are not structural children).
     MemberTable& add(std::string name, const TypeDescriptor* type, Getter get, Setter set = {}, Validator validate = {},
                      std::string description = {}, bool owning = false, bool nullable = false);
+
+    /// Reads, writes or checks an existing member in place of its own accessors, which it is given (`own`). Empty: the member's own.
+    using WrapGetter = std::function<Value(void* self, const std::function<Value()>& own)>;
+    using WrapSetter = std::function<void(void* self, const Value& v, const std::function<void(const Value&)>& own)>;
+    /// Replace how an existing member is read, written or checked, keeping everything else about it: type, read-only,
+    /// explicit-only, validation, reference and copy settings, description. For guards around members that are not safe to touch in
+    /// every state. `validate` runs before the member's own validation, which still runs when it accepts. What a member does
+    /// not have is not added: a getter of a write-only member, a setter of one that has none.
+    MemberTable& wrap(const std::string& name, WrapGetter get, WrapSetter set = {}, Validator validate = {});
 
     /// Typed read-only virtual member: get(T&) -> R (R any Traits-supported type).
     template <class T, class G>
@@ -136,32 +145,25 @@ public:
         }, {}, {}, std::move(description), false, Traits<R>::nullable);
     }
 
+    /// Typed write-only virtual member (spec §3): set(T&, R), validate as for property (nullptr for none). Nothing reads it.
+    template <class T, class R, class S, class V>
+    MemberTable& write_only(std::string name, S set, V validate, std::string description = {}) {
+        return add_settable<T, R>(std::move(name), {}, std::move(set), std::move(validate), std::move(description));
+    }
+
     /// Typed writable virtual member: get(T&) -> R, set(T&, R) (may throw → rollback),
     /// validate(T&, const R&) -> std::string reason (empty = ok; pass nullptr for none).
     template <class T, class G, class S, class V>
     MemberTable& property(std::string name, G get, S set, V validate, std::string description = {}) {
         using R = std::decay_t<decltype(get(std::declval<T&>()))>;
         TypeRegistry* r = &registry_;
-        Validator val;
-        if constexpr (!std::is_same_v<V, std::nullptr_t>) {
-            val = [r, validate](void* self, const Value& v) -> std::string {
-                R tmp{};
-                Traits<R>::set(*r, tmp, v);
-                return validate(*static_cast<T*>(self), tmp);
-            };
-        }
-        return add(
-            std::move(name), Traits<R>::type(*r),
+        return add_settable<T, R>(
+            std::move(name),
             [r, get](void* self) -> Value {
                 R tmp = get(*static_cast<T*>(self));
                 return snapshot(Traits<R>::get(*r, tmp));
             },
-            [r, set](void* self, const Value& v) {
-                R tmp{};
-                Traits<R>::set(*r, tmp, v);
-                set(*static_cast<T*>(self), std::move(tmp));
-            },
-            std::move(val), std::move(description), false, Traits<R>::nullable);
+            std::move(set), std::move(validate), std::move(description));
     }
 
     /// Remove members entirely (unreadable AND unwritable). Every name must exist (else internal-error).
@@ -263,6 +265,21 @@ public:
     void set_current_target(const TypeDescriptor* target) { current_target_ = target; }
 
 private:
+    template <class T, class R, class S, class V>
+    MemberTable& add_settable(std::string name, Getter get, S set, V validate, std::string description) {
+        TypeRegistry* r = &registry_;
+        Validator val;
+        if constexpr (!std::is_same_v<V, std::nullptr_t>) {
+            val = [r, validate](void* self, const Value& v) -> std::string {
+                R tmp{};
+                Traits<R>::set(*r, tmp, v);
+                return validate(*static_cast<T*>(self), tmp);
+            };
+        }
+        return add(std::move(name), Traits<R>::type(*r), std::move(get), detail::typed_setter<T, R>(*r, std::move(set)), std::move(val),
+                   std::move(description), false, Traits<R>::nullable);
+    }
+
     TypeRegistry& registry_;
     const TypeDescriptor& type_;
     std::vector<MemberDescriptor>& members_;
@@ -274,6 +291,9 @@ private:
     /// self → adapter-target pointer conversion (identity when no upcast is needed).
     std::function<void*(void*)> upcaster() const;
     MemberDescriptor& member(const std::string& name);
+    /// The member to configure; null: another adapter removed it, so nothing is left to configure.
+    MemberDescriptor* configurable(const std::string& name);
+    std::vector<std::string> removed_;
     /// Keep (keep = true) or drop (keep = false) exactly the named members.
     MemberTable& retain(const std::vector<std::string>& names, bool keep);
 };

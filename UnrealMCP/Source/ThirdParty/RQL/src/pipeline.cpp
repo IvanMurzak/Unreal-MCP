@@ -31,8 +31,8 @@ PathPtr path_key(const PathPtr& parent, const Value& key) {
     if (key.is_string()) {
         std::string s;
         for (char c : key.as_string()) {
-            if (c == '"') s += "\\\"";
-            else s.push_back(c);
+            if (c == '"' || c == '\\') s.push_back('\\');
+            s.push_back(c);
         }
         return path_text(parent, "[\"" + s + "\"]");
     }
@@ -50,6 +50,7 @@ Exec::Exec(Engine& e, const Budgets& b, const QueryOptions& o, const QueryPlan& 
     max_depth = b.max_depth.value_or(d.max_depth);
     timeout_ms = std::min(b.timeout_ms.value_or(d.timeout_ms), d.hard_timeout_ms);
     max_output_bytes = b.max_output_bytes.value_or(d.max_output_bytes);
+    max_value_bytes = std::max(kLeastValueBytes, b.max_output_bytes.value_or(std::min(d.max_value_bytes, d.max_output_bytes)));
     // Requests may change the per-request limit, but never beyond the host's hard ceiling (an out-of-range request is
     // refused before anything runs, spec §8).
     requested_max_targets = b.max_mutation_targets;
@@ -1319,7 +1320,7 @@ std::vector<std::string> holders(Exec& x, const std::string& type_name) {
     for (auto* t : types) {
         const TypeView view = x.view(t);
         for (auto& m : view.members()) {
-            if (t->base && x.view(t->base).find(m.name)) continue;  // declared on the base
+            if (!m.can_read() || (t->base && x.view(t->base).find(m.name))) continue;  // write-only, or declared on the base
             if (holds(m.type)) add(t->name + "." + m.name);
         }
     }
@@ -1405,7 +1406,7 @@ std::vector<Diagnostic> add_warnings(Exec& x, QueryResult& r, bool only_general)
     };
     for (auto& sp : x.sites) {
         MemberSite& site = *sp;
-        if (!site.bare || site.hits > 0 || site.misses > 0 || is_reported(site.name)) continue;
+        if (!site.bare || site.hits > 0 || site.misses > 0 || !site.refused.empty() || is_reported(site.name)) continue;
         // Another read of the name found it (e.g. `where X > n | set X = X + 1` on an emptied stream).
         if (std::any_of(x.sites.begin(), x.sites.end(), [&](const auto& o) { return o->hits > 0 && iequals(o->name, site.name); })) continue;
         if (is_known(site.name)) continue;
@@ -1420,7 +1421,11 @@ std::vector<Diagnostic> add_warnings(Exec& x, QueryResult& r, bool only_general)
     }
     for (auto& sp : x.sites) {
         MemberSite& site = *sp;
-        if (site.hits > 0 || site.misses == 0) continue;
+        // A write-only member whose every read was refused empties a mutation like a typo (spec §3).
+        if (x.options.allow_mutation && !site.refused.empty() && site.hits == 0 && !site.guarded &&
+            std::none_of(typos.begin(), typos.end(), [&](const Diagnostic& d) { return d.message == site.refused; }))
+            typos.push_back(Diagnostic::warning("writeonly-member", site.refused));
+        if (site.hits > 0 || site.misses == 0 || !site.refused.empty()) continue;
         if (is_reported(site.name)) continue;
         reported.push_back(site.name);
         if (!site.row_columns.empty() && site.miss_types.empty()) {
@@ -1506,12 +1511,7 @@ QueryResult run_core(Exec& x) {
                 set_scope(x, it, i++);
                 values.push_back(sel(x));
             }
-            QueryResult r;
-            r.ok = true;
-            r.kind = ResultKind::Scalar;
-            r.has_value = true;
-            r.value = enc.encode(reduce(x, values, terminal->op));
-            return r;
+            return enc.scalar(reduce(x, values, terminal->op));
         }
         case StageKind::Set: return run_set(x, c, enc, *stream, *terminal);
         case StageKind::Call: {

@@ -52,10 +52,9 @@ struct AdaptedType {
     bool owns_members = false;                                              // members configured by an adapter
     std::vector<MemberDescriptor> members;                                  // valid when owns_members
     const MemberDescriptor* id = nullptr;                                   // valid when owns_members
+    bool identity_chosen = false;                                           // an adapter named the identity member
     const MemberDescriptor* display = nullptr;                              // valid when owns_members
     std::vector<MethodDescriptor> methods;                                  // valid when owns_members (host + adapter methods)
-    bool has_explicit_only = false;
-    std::vector<MemberDescriptor> implicit;                                 // members minus explicit-only (when any)
     bool writes_through = false;                                            // handle struct: no write-back (spec §13)
     std::optional<Json> literal_schema;                                     // from the most specific adapter providing one
 };
@@ -68,12 +67,44 @@ public:
     const TypeDescriptor* type() const { return t_; }
     const AdaptedType* adapted() const { return a_; }
     const std::vector<MemberDescriptor>& members() const { return a_ && a_->owns_members ? a_->members : t_->members; }
-    /// Members read implicitly (generic recurse, inline/struct encoding, ref search, distinct): no explicit-only.
-    const std::vector<MemberDescriptor>& implicit_members() const { return a_ && a_->has_explicit_only ? a_->implicit : members(); }
+    /// Members read implicitly (generic recurse, inline/struct encoding, ref search, distinct): no explicit-only, no write-only.
+    class ImplicitMembers {
+    public:
+        class iterator {
+        public:
+            iterator(const MemberDescriptor* m, const MemberDescriptor* end) : m_(m), end_(end) { skip(); }
+            const MemberDescriptor& operator*() const { return *m_; }
+            iterator& operator++() {
+                ++m_;
+                skip();
+                return *this;
+            }
+            bool operator!=(const iterator& o) const { return m_ != o.m_; }
+
+        private:
+            void skip() {
+                while (m_ != end_ && !m_->implicit()) ++m_;
+            }
+            const MemberDescriptor* m_;
+            const MemberDescriptor* end_;
+        };
+        explicit ImplicitMembers(const std::vector<MemberDescriptor>& all) : begin_(all.data()), end_(all.data() + all.size()) {}
+        iterator begin() const { return {begin_, end_}; }
+        iterator end() const { return {end_, end_}; }
+
+    private:
+        const MemberDescriptor* begin_;
+        const MemberDescriptor* end_;
+    };
+    ImplicitMembers implicit_members() const { return ImplicitMembers(members()); }
     const MemberDescriptor* find(const std::string& name) const { return find_member_in(members(), name); }
     const MemberDescriptor* id() const { return a_ && a_->owns_members ? a_->id : t_->id_member(); }
     const MemberDescriptor* display() const { return a_ && a_->owns_members ? a_->display : t_->display_member(); }
     bool member_writable(const MemberDescriptor& m) const { return rql::member_writable(m, id()); }
+    /// Writable by an object literal too: a new object has no reference yet, unless the host gives it (spec §7).
+    bool member_in_literals(const MemberDescriptor& m) const { return m.has_setter() && (&m != id() || !host_identity()); }
+    /// The host says what identifies the type's objects or when they are alive.
+    bool host_identity() const { return a_ && (a_->identity_chosen || !with(Capability::StableId).empty() || !with(Capability::IsAlive).empty()); }
     /// Callable methods: host-registered plus adapter methods (spec §13), unsorted.
     const std::vector<MethodDescriptor>& methods() const { return a_ && a_->owns_members ? a_->methods : t_->methods; }
     const std::string& description() const { return a_ ? a_->description : t_->description; }
@@ -124,6 +155,7 @@ struct MemberSite {
     std::vector<std::string> row_columns;  // columns of a multi-column row that lacked the member
     bool group_rows = false;               // those rows were group-by rows (hint: aggregate their items)
     bool bare = false;                     // first segment of a relative path (no `on`)
+    std::string refused;                   // the error text of a write-only member that was named (spec §3)
     bool guarded = false;                  // read inside has(): never the cause of an empty mutation (spec §8)
     const TypeDescriptor* cached_type = nullptr;
     const MemberDescriptor* cached_member = nullptr;
@@ -149,7 +181,7 @@ public:
     TypeRegistry& types;
     QueryOptions options;
     const QueryPlan& plan;
-    int max_visited, max_rows, max_list_items, max_depth, timeout_ms, max_output_bytes, max_mutation_targets;
+    int max_visited, max_rows, max_list_items, max_depth, timeout_ms, max_output_bytes, max_value_bytes, max_mutation_targets;
     /// The request's own target limit, when it set one.
     std::optional<int> requested_max_targets;
     /// The name under which callers raise the target limit (spec §10), or empty when they cannot.
@@ -191,6 +223,7 @@ public:
     std::vector<Value> outer;  // enclosing items while evaluating collection-method arguments
 
     int64_t visited = 0;
+    int map_depth = 0;  // lists a member is read through, one in another
     int64_t members_read = 0;
     int getter_errors = 0;
     std::string first_getter_error;
@@ -226,8 +259,9 @@ public:
     bool has_capability(Capability c) const { return caps_[static_cast<size_t>(c)]; }
     /// A destroyed object (Engine::liveness says not alive) reads as null everywhere (spec §13). The gate is
     /// one flag: some liveness adapter, or the host is_alive hook.
+    /// Structs (handles) have the verdict of their adapters alone.
     bool is_dead(const Value& v) {
-        if (!liveness_ || !v.is_object()) return false;
+        if (!liveness_ || !(v.is_object() || (v.is_struct() && has_capability(Capability::IsAlive)))) return false;
         auto alive = engine.liveness(v, this);
         return alive && !*alive;
     }
@@ -240,10 +274,17 @@ public:
     /// Objects constructed from object literals during this query (engine-owned; retained by the engine
     /// when the query ends unless it was a dry run).
     std::vector<std::shared_ptr<void>> constructed;
+    /// While overloads are tried without the conversions added later (numbers as enum values without an entry): `conversion_skipped`
+    /// then says that a value needed one (spec §8).
+    bool strict_conversions = false, conversion_skipped = false;
     /// Registered types named `name` deriving from `target` (cached per target).
     std::vector<const TypeDescriptor*> subtypes_named(const TypeDescriptor* target, const std::string& name);
     /// The names subtypes_named accepts for `target` (registered types, including descriptors a host registered while resolving).
     std::vector<std::string> subtype_names(const TypeDescriptor* target);
+    /// Whether an object type registered under this name is such a type.
+    bool any_object_type(const std::string& name, const std::function<bool(const TypeDescriptor&)>& of) const;
+    /// As resolve_ref of nothing but the whole id (spec §7 "References as text").
+    Value resolve_exact_ref(const std::string& reference, std::string& error);
     /// Stable reference string (adapter stable ids, id member, session handles).
     std::string ref_of(const Value& v);
     /// Resolve a reference; fallback-search nodes count as visits; results cached per query.
@@ -356,24 +397,61 @@ private:
 
 // ---------------------------------------------------------------- encoder (encoder.cpp)
 
+/// A value may always be this long, whatever a request asks for (spec §6 "Size of a value").
+constexpr int kLeastValueBytes = 1024;
+
+/// Shortens an encoded value to a size (spec §6 "Size of a value"). Lists keep their first elements, objects and maps share the
+/// room among their members so a large one hides no other, text keeps its beginning; what is left out is counted. The same as
+/// .NET (Fit.cs) and TypeScript (fit.ts): the fit-* cases of fixtures/execution.
+class Fit {
+public:
+    /// The places shortened, in order, each once.
+    std::vector<std::string> places;
+    /// The places shortened so far beyond the first `count` are not part of the result.
+    void forget(size_t count);
+    /// What is left of a value that is longer than `room`.
+    Json shorten(const Json& v, int64_t room, const std::string& place);
+    /// What each of several parts may be long: the small ones are whole, the others share what remains.
+    static int64_t level_of(std::vector<int64_t> sizes, int64_t room);
+
+private:
+    std::unordered_set<std::string> seen_;
+    void note(const std::string& place);
+    Json list(const Json& a, int64_t room, const std::string& place);
+    Json members(const Json& o, int64_t room, const std::string& place);
+};
+
 class Encoder {
 public:
     explicit Encoder(Exec& x) : x_(x) {}
     Json encode(const Value& v, int depth = 0);
+    /// What an adapter asks for: it may write out a collection itself, whose elements may be new wrappers of it on every read.
+    Json encode_nested(const Value& v, int depth);
     Json summary(const Value& obj);
     /// `receipt`: a set / call receipt (spec §8): when the byte budget shortens it, the hint says that every change was made
     /// (or, on a dry run, checked) instead of suggesting paging, which would repeat the mutation.
     QueryResult rows(const std::vector<std::string>& columns, const std::vector<std::vector<Value>>& rows, const char* receipt = nullptr);
     QueryResult items(const std::vector<Value>& items);
+    QueryResult scalar(const Value& v);
     static Json number(double d, bool single);
 
 private:
     Exec& x_;
     Json inline_object(const Value& obj, int depth);
+    /// What the type's adapters show; empty: they all defer.
+    std::optional<Json> adapted_json(const Value& v, int depth);
     /// The lists and maps being encoded: one nested in itself, or nested deeper than 32 levels, encodes as "…"
     /// instead of recursing forever (spec §6).
     std::vector<const void*> open_;
+    int values_ = 0;  // collections, structs and objects written out for the current item or cell (spec §6)
     bool enter(const void* collection);
+    Fit fit_;
+    /// The value within its size (spec §6 "Size of a value"), which is added to `bytes`.
+    Json bounded(Json v, int64_t size, int64_t limit, const std::string& place, int64_t& bytes);
+    /// The cells of the first row had less than a value may have.
+    bool shared_ = false;
+    /// Says where values of the result were shortened.
+    void shortened(QueryResult& r, bool receipt);
 };
 
 // ---------------------------------------------------------------- streams (pipeline.cpp)
