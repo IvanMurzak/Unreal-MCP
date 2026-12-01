@@ -62,7 +62,7 @@ namespace UnrealMcpRqlUtil
 		ThrowMismatch(TEXT("true or false"), Value);
 	}
 
-	/** A computed member (read-only without a setter). */
+	/** A computed member, read-only without a setter (what it holds too); a map stays live: its own setter takes what it holds. */
 	inline rql::MemberDescriptor Member(const char* Name, const rql::TypeDescriptor* Type, rql::Getter Get, rql::Setter Set = {},
 		const char* Description = "", bool bOwning = false, bool bNullable = false)
 	{
@@ -71,7 +71,7 @@ namespace UnrealMcpRqlUtil
 		Result.type = Type;
 		Result.getter = MoveTemp(Get);
 		Result.setter = MoveTemp(Set);
-		Result.readonly = !Result.setter;
+		Result.readonly = !Result.setter && !(Type && Type->kind == rql::TypeKind::Map);
 		Result.description = Description;
 		Result.owning = bOwning;
 		Result.nullable = bNullable;

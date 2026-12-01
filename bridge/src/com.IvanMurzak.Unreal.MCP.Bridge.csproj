@@ -162,11 +162,8 @@
     McpPlugin 8.25.5 -> 8.26.0 (MCP-Plugin-dotnet #337): per-kind SKILL.md metadata (ConnectionConfig.ToolSkillMetadata /
     StandaloneSkillMetadata, SkillFileGenerator.MergeMetadata). SidecarHost marks tool pages `ai-game-dev: exclude` and
     standalone skills `ai-game-dev: include`. ReflectorNet stays 5.6.1.
-    ⚠ TEMPORARY PRE-RELEASE PIN (DEV-339): McpPlugin 8.26.1 -> 8.26.2-dev.cfb99ed (MCP-Plugin-dotnet integration/rn-retire
-    cfb99ed, the same packages GameDev-MCP-Server commits), restored from bridge/prerelease-packages/. Since that
-    version com.IvanMurzak.ReflectorNet is no longer a dependency: what the sidecar uses of it (Reflector) is part of
-    McpPlugin.Common, in its old namespaces. At the cascade release: set the published McpPlugin version here and
-    delete bridge/prerelease-packages/ and bridge/Directory.Build.props.
+    Cascade release: McpPlugin 8.26.1 -> 9.0.0, Rql 0.5.0 -> 0.6.0 (DEV-339). Since 9.0.0 com.IvanMurzak.ReflectorNet is no
+    longer a dependency: what the sidecar uses of it (Reflector) is part of McpPlugin.Common, in its old namespaces.
   -->
   <!--
     Local-LIB dev toggle (auth-fixes f1b — parity with the GameDev-MCP-Server + Unity/Godot
