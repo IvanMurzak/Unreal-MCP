@@ -3,7 +3,7 @@
 Unmodified copy of the C++ runtime of RQL (Reflection Query Language): `cpp/include/rql/` → `include/rql/`,
 `cpp/src/` → `src/`, plus the repository `LICENSE.md`.
 
-- Source: https://github.com/IvanMurzak/RQL, commit `c46e887fc6c2acc3e01037f1ec6b312b86405444` (`com.IvanMurzak.Rql` 0.6.1).
+- Source: https://github.com/IvanMurzak/RQL, commit `634432e11a34cef90d12ee856455a48ecaa0e120` (`com.IvanMurzak.Rql` 0.6.1).
   The release train rewrites this record to the
   published RQL commit and version.
 - License: **PolyForm Shield 1.0.0** (`LICENSE.md`), not the Apache-2.0 of the rest of this plugin. Same owner;
