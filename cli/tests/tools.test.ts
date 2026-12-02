@@ -133,7 +133,8 @@ describe('behaviour hints', () => {
 
 describe('tools command', () => {
   const CLI = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', 'bin', 'unreal-mcp-cli.js');
-  const cli = (args: string[]): string => execFileSync('node', [CLI, ...args], { encoding: 'utf-8', timeout: 20_000 });
+  // UNREAL_MCP_TOOLS (a tool whitelist) would keep listTools from writing the cache this test reads.
+  const cli = (args: string[]): string => execFileSync('node', [CLI, ...args], { encoding: 'utf-8', timeout: 20_000, env: { ...process.env, UNREAL_MCP_TOOLS: '' } });
 
   it('marks each tool read-only / destructive (from the cache, editor closed) and carries the hints in json', async () => {
     const dir = project();

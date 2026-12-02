@@ -85,11 +85,15 @@ namespace UnrealMcpToolListTools
 					Row->SetStringField(TEXT("title"), Tool->Title);
 					Row->SetBoolField(TEXT("visible"), Tool->bVisible);
 					Row->SetStringField(TEXT("extensionId"), Tool->ExtensionId);
-					// The MCP behaviour hints, as tools/list carries them, so a client of this list (unreal-mcp-cli tools)
-					// can tell a read-only tool from one that changes the project.
+					// The MCP behaviour hints, so a client of this list (unreal-mcp-cli tools) can tell a read-only tool from
+					// one that changes the project. readOnly / destructive only when the tool declared them: an undeclared
+					// one is left out, so the reader applies the MCP defaults (not read-only, destructive) instead of
+					// taking the registry's `false` for a decision.
 					TSharedPtr<FJsonObject> Annotations = MakeShared<FJsonObject>();
-					Annotations->SetBoolField(TEXT("readOnlyHint"), Tool->bReadOnlyHint);
-					Annotations->SetBoolField(TEXT("destructiveHint"), Tool->bDestructiveHint);
+					if (Tool->bReadOnlyHintDeclared)
+						Annotations->SetBoolField(TEXT("readOnlyHint"), Tool->bReadOnlyHint);
+					if (Tool->bDestructiveHintDeclared)
+						Annotations->SetBoolField(TEXT("destructiveHint"), Tool->bDestructiveHint);
 					Annotations->SetBoolField(TEXT("idempotentHint"), Tool->bIdempotentHint);
 					Annotations->SetBoolField(TEXT("openWorldHint"), Tool->bOpenWorldHint);
 					Row->SetObjectField(TEXT("annotations"), Annotations);

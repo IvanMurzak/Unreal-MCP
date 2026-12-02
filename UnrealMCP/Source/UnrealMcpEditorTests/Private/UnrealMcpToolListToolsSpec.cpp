@@ -57,7 +57,7 @@ void FUnrealMcpToolListToolsSpec::Define()
 		TestTrue(TEXT("structured rows"), Result.Structured.IsValid() && Result.Structured->TryGetArrayField(TEXT("tools"), Rows) && Rows->Num() == 3);
 		if (!Rows)
 			return;
-		// Each row carries the tool's MCP behaviour hints, as tools/list does.
+		// Each row carries the tool's MCP behaviour hints (the built-in tools declare readOnly and destructive).
 		for (const TSharedPtr<FJsonValue>& Value : *Rows)
 		{
 			const TSharedPtr<FJsonObject> Row = Value->AsObject();
@@ -72,6 +72,24 @@ void FUnrealMcpToolListToolsSpec::Define()
 				&& (*Annotations)->TryGetBoolField(TEXT("idempotentHint"), bIdempotent) && bIdempotent == Tool->bIdempotentHint
 				&& (*Annotations)->TryGetBoolField(TEXT("openWorldHint"), bOpenWorld) && bOpenWorld == Tool->bOpenWorldHint);
 		}
+	});
+
+	It("leaves out the readOnly / destructive hints a tool did not declare", [this]()
+	{
+		FUnrealMcpToolRegistry Registry;
+		UnrealMcpToolListTools::Register(Registry);
+		Registry.Tool(TEXT("hintless-probe")).Title(TEXT("Hintless")).Description(TEXT("probe"))
+			.Handle([](const FUnrealMcpToolCall&) { return FUnrealMcpToolResult::Success(TEXT("ok")); });
+
+		const FUnrealMcpToolResult Result = List(Registry, [](FJsonObject& Args) { Args.SetStringField(TEXT("filter"), TEXT("^hintless")); });
+		const TArray<TSharedPtr<FJsonValue>>* Rows = nullptr;
+		if (!TestTrue(TEXT("one row"), Result.Structured.IsValid() && Result.Structured->TryGetArrayField(TEXT("tools"), Rows) && Rows->Num() == 1))
+			return;
+		const TSharedPtr<FJsonObject>* Annotations = nullptr;
+		if (!TestTrue(TEXT("row has annotations"), (*Rows)[0]->AsObject()->TryGetObjectField(TEXT("annotations"), Annotations)))
+			return;
+		TestFalse(TEXT("no readOnlyHint"), (*Annotations)->HasField(TEXT("readOnlyHint")));
+		TestFalse(TEXT("no destructiveHint"), (*Annotations)->HasField(TEXT("destructiveHint")));
 	});
 
 	It("filters by a case-insensitive regex and adds descriptions and inputs on request", [this]()
