@@ -55,6 +55,23 @@ void FUnrealMcpToolListToolsSpec::Define()
 		TestTrue(TEXT("still hidden afterwards"), Python && !Python->bVisible);
 		const TArray<TSharedPtr<FJsonValue>>* Rows = nullptr;
 		TestTrue(TEXT("structured rows"), Result.Structured.IsValid() && Result.Structured->TryGetArrayField(TEXT("tools"), Rows) && Rows->Num() == 3);
+		if (!Rows)
+			return;
+		// Each row carries the tool's MCP behaviour hints, as tools/list does.
+		for (const TSharedPtr<FJsonValue>& Value : *Rows)
+		{
+			const TSharedPtr<FJsonObject> Row = Value->AsObject();
+			const FUnrealMcpRegisteredTool* Tool = Registry.Find(Row->GetStringField(TEXT("name")));
+			const TSharedPtr<FJsonObject>* Annotations = nullptr;
+			if (!TestTrue(TEXT("row has annotations"), Tool && Row->TryGetObjectField(TEXT("annotations"), Annotations)))
+				continue;
+			bool bReadOnly = false, bDestructive = false, bIdempotent = false, bOpenWorld = false;
+			TestTrue(*FString::Printf(TEXT("%s hints match the registry"), *Tool->Name),
+				(*Annotations)->TryGetBoolField(TEXT("readOnlyHint"), bReadOnly) && bReadOnly == Tool->bReadOnlyHint
+				&& (*Annotations)->TryGetBoolField(TEXT("destructiveHint"), bDestructive) && bDestructive == Tool->bDestructiveHint
+				&& (*Annotations)->TryGetBoolField(TEXT("idempotentHint"), bIdempotent) && bIdempotent == Tool->bIdempotentHint
+				&& (*Annotations)->TryGetBoolField(TEXT("openWorldHint"), bOpenWorld) && bOpenWorld == Tool->bOpenWorldHint);
+		}
 	});
 
 	It("filters by a case-insensitive regex and adds descriptions and inputs on request", [this]()
