@@ -98,6 +98,11 @@ describe('runAutomationTests', () => {
     expect(r.kind === 'failure' && r.message).toContain('No tests ran, so nothing was verified: no Automation test matched the filter "Nope".');
   });
 
+  it('a report whose counters count failed tests but lists none is a failure, not an empty run', async () => {
+    const { options } = setup((child, args) => { writeReport(args, { failed: 2, tests: [] }); child.exit(0); });
+    expect(await runAutomationTests(options)).toMatchObject({ kind: 'completed', summary: { total: 0, failed: 2 } });
+  });
+
   it('a report still listing a test in process is not the verdict', async () => {
     const inProcess = { tests: [{ fullTestPath: 'Project.A', state: 'InProcess', entries: [] }] };
     const { options } = setup((child, args) => {

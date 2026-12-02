@@ -265,7 +265,8 @@ export async function runAutomationTests(options: RunTestsOptions = {}): Promise
       ...run,
     };
   }
-  if (!summary || summary.total === 0) {
+  // A report without tests whose counters still count failed or unfinished tests is a failure, not an empty run.
+  if (!summary || (summary.total === 0 && summary.failed === 0 && summary.notRun === 0)) {
     return {
       kind: 'failure',
       reason: 'no-tests',
