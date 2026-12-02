@@ -277,6 +277,8 @@ public:
     /// While overloads are tried without the conversions added later (numbers as enum values without an entry): `conversion_skipped`
     /// then says that a value needed one (spec §8).
     bool strict_conversions = false, conversion_skipped = false;
+    /// Whether the host excluded the type (spec §13): no literal builds it.
+    bool excluded(const TypeDescriptor* t) const;
     /// Registered types named `name` deriving from `target` (cached per target).
     std::vector<const TypeDescriptor*> subtypes_named(const TypeDescriptor* target, const std::string& name);
     /// The names subtypes_named accepts for `target` (registered types, including descriptors a host registered while resolving).

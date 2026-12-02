@@ -312,6 +312,7 @@ std::optional<std::string> Engine::stable_id_of(const Value& object, detail::Exe
 namespace detail {
 std::string Exec::ref_of(const Value& v) { return engine.ref_of_impl(v, this); }
 Value Exec::resolve_ref(const std::string& reference, std::string& error) { return engine.resolve_ref(reference, error, this); }
+bool Exec::excluded(const TypeDescriptor* t) const { return engine.excluded_ && type_excluded(t, engine.excluded_); }
 std::vector<const TypeDescriptor*> Exec::subtypes_named(const TypeDescriptor* target, const std::string& name) {
     return engine.subtypes_named(target, name);
 }

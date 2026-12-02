@@ -639,6 +639,15 @@ std::string refusal_advice(Exec& x, const TypeDescriptor* type) {
     return "pass an existing one (e.g. ref(\"\xE2\x80\xA6\"))";
 }
 
+/// Whether no literal builds `type` because the host excluded it (spec §4.5).
+bool excluded(Exec& x, const TypeDescriptor* type, std::string& why) {
+    if (!x.excluded(type)) return false;
+    why = type->friendly_name() + " is excluded by the host";
+    if (const auto& hint = x.engine.mutations().literal_refusal_hint)
+        if (const std::string h = hint(*type); !h.empty()) why += "; " + h;
+    return true;
+}
+
 /// Stands for the object a probed literal would build (nothing is constructed), so its nested values have an outer.
 const Value& probe_outer() {
     static const Value placeholder = Value::boolean(true);
@@ -675,6 +684,7 @@ std::optional<Value> construct(Exec& x, const Value& literal, const TypeDescript
                 hits.push_back(found);
             }
         }
+        if (hits.empty() && target->name == name && x.excluded(target)) hits.push_back(target);  // excluded: refused below
         if (hits.empty()) {
             why = "no concrete type named '" + name + "' derives from " + target->friendly_name() + type_name_hint(name, x.subtype_names(target));
             return std::nullopt;
@@ -685,6 +695,7 @@ std::optional<Value> construct(Exec& x, const Value& literal, const TypeDescript
         }
         concrete = hits[0];
     }
+    if (excluded(x, concrete, why)) return std::nullopt;
     // Engine objects are never built from literals (spec §4.5), constructible or not: only existing ones can be passed.
     const LiteralKind kind = literal_kind(x, concrete);
     if (kind == LiteralKind::Engine) {
@@ -962,7 +973,12 @@ std::optional<Value> coerce_impl(Exec& x, const Value& v, const TypeDescriptor* 
             return parsed;
         }
     }
-    if (v.is_map() && v.map().object_literal()) {
+    const bool literal = v.is_map() && v.map().object_literal();
+    // Only the host's own code above makes a value of an excluded type (spec §4.5); the "$type" of a literal may name another one.
+    // A list or a map of the host has no type of its own: what has to be converted in it is refused.
+    if ((target->kind == TypeKind::Scalar || target->kind == TypeKind::Enum || (literal && target->kind == TypeKind::Map)) && excluded(x, target, why))
+        return std::nullopt;
+    if (literal) {
         // Object literals (spec §4.5): maps are built entry by entry below; objects / structs are constructed.
         if (target->kind == TypeKind::Object || target->kind == TypeKind::Struct) return construct(x, v, target, why, probe, depth, outer);
         if (target->kind != TypeKind::Map) {

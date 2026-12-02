@@ -91,8 +91,8 @@ The MCP plugin host the sidecar runs (SignalR client + tool registry).
 --------------------------------------------------------------------------
 7. RQL (Reflection Query Language): com.IvanMurzak.Rql and the C++ runtime
 --------------------------------------------------------------------------
-Version   : 0.6.0 (NuGet, in the sidecar); C++ runtime vendored from commit
-            b2687606d92c2629a95b4e59e867a8b49a2d23ff
+Version   : 0.6.1 (NuGet, in the sidecar); C++ runtime vendored from commit
+            634432e11a34cef90d12ee856455a48ecaa0e120
 Publisher : Ivan Murzak
 License   : PolyForm Shield License 1.0.0 (NOT Apache-2.0)
 Source    : https://github.com/IvanMurzak/RQL
