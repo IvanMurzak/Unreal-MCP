@@ -17,6 +17,7 @@ const FAILURES: Record<FailureReason, FailureKind> = {
   timeout: FAILURE.timeout,
   'no-verdict': FAILURE.testRunError,
   'run-failed': FAILURE.testRunError,
+  'no-tests': FAILURE.noTestsRan,
   interrupted: FAILURE.interrupted,
 };
 

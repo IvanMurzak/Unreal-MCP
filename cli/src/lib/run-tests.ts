@@ -73,9 +73,10 @@ export type RunTestsResult =
        * `not-found`: no `.uproject`; `unreachable`: no engine / editor; `project-open`: an editor holds the project;
        * `build-failed`: the editor target did not compile; `timeout`: stopped after `timeoutSeconds`;
        * `no-verdict`: the editor ended without a readable report (crash, startup error); `run-failed`: no test failed
-       * but the run reported a non-zero exit code; `interrupted`: `signal` aborted the run (the editor was stopped).
+       * but the run reported a non-zero exit code; `no-tests`: no test matched the filter, so nothing was verified (the
+       * message echoes the filter); `interrupted`: `signal` aborted the run (the editor was stopped).
        */
-      reason: 'not-found' | 'unreachable' | 'project-open' | 'build-failed' | 'timeout' | 'no-verdict' | 'run-failed' | 'interrupted';
+      reason: 'not-found' | 'unreachable' | 'project-open' | 'build-failed' | 'timeout' | 'no-verdict' | 'run-failed' | 'no-tests' | 'interrupted';
       message: string;
       warnings: string[];
       logTail?: string[];
@@ -254,10 +255,7 @@ export async function runAutomationTests(options: RunTestsOptions = {}): Promise
   if (spawnError) {
     return { kind: 'failure', reason: 'unreachable', message: `Could not start ${binary}: ${spawnError.message}`, warnings, ...run };
   }
-  if (!summary && noTestsMatched) {
-    summary = { total: 0, passed: 0, failed: 0, notRun: 0, durationSeconds: 0, tests: [] };
-  }
-  if (!summary) {
+  if (!summary && !noTestsMatched) {
     return {
       kind: 'failure',
       reason: 'no-verdict',
@@ -267,9 +265,19 @@ export async function runAutomationTests(options: RunTestsOptions = {}): Promise
       ...run,
     };
   }
-  if (summary.total === 0) {
-    warnings.push(`No Automation tests matched the filter "${filter}".`);
-  } else if (summary.failed === 0 && summary.notRun === 0 && runExitCode !== undefined && runExitCode !== 0) {
+  // A report without tests whose counters still count failed or unfinished tests is a failure, not an empty run.
+  if (!summary || (summary.total === 0 && summary.failed === 0 && summary.notRun === 0)) {
+    return {
+      kind: 'failure',
+      reason: 'no-tests',
+      message: `No tests ran, so nothing was verified: no Automation test matched the filter "${filter}". ` +
+        'Check the test path (e.g. Project.MyGame; join several with +).',
+      warnings,
+      logTail: tail,
+      ...run,
+    };
+  }
+  if (summary.failed === 0 && summary.notRun === 0 && runExitCode !== undefined && runExitCode !== 0) {
     // Every test passed, but the run itself failed (e.g. an error in setup or teardown, outside any test).
     return {
       kind: 'failure',
