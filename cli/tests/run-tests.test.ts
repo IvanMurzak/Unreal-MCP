@@ -91,11 +91,11 @@ describe('runAutomationTests', () => {
     expect(r.kind === 'failure' && r.logTail).toContain('LogWindows: Error: crash');
   });
 
-  it('a filter that matches nothing is a warning, not a failure', async () => {
+  it('a filter that matches nothing verified nothing: no-tests, echoing the filter', async () => {
     const { options } = setup((child) => { child.stdout.write('LogAutomationCommandLine: Display: Found 0 automation tests based on \'Nope\'\n'); setImmediate(() => child.exit(0)); });
     const r = await runAutomationTests({ ...options, filter: 'Nope' });
-    expect(r).toMatchObject({ kind: 'completed', summary: { total: 0 } });
-    expect(r.warnings).toEqual(['No Automation tests matched the filter "Nope".']);
+    expect(r).toMatchObject({ kind: 'failure', reason: 'no-tests' });
+    expect(r.kind === 'failure' && r.message).toContain('No tests ran, so nothing was verified: no Automation test matched the filter "Nope".');
   });
 
   it('a report still listing a test in process is not the verdict', async () => {
@@ -118,10 +118,10 @@ describe('runAutomationTests', () => {
     expect(await runAutomationTests(options)).toMatchObject({ kind: 'failure', reason: 'run-failed' });
   });
 
-  it('no tests matched while the editor lingers: stopped, a warning', async () => {
+  it('no tests matched while the editor lingers: stopped, no-tests', async () => {
     const { options, killed } = setup((child) => child.stdout.write("LogAutomationCommandLine: Error: No automation tests matched 'X'\n"));
     const r = await runAutomationTests({ ...options, filter: 'X' });
-    expect(r).toMatchObject({ kind: 'completed', summary: { total: 0 } });
+    expect(r).toMatchObject({ kind: 'failure', reason: 'no-tests' });
     expect(killed).toEqual([4242]);
   });
 

@@ -22,6 +22,7 @@ export type ErrorCode =
   | 'AWAITING_INPUT'
   | 'TESTS_FAILED'
   | 'TEST_RUN_ERROR'
+  | 'NO_TESTS_RAN'
   | 'COMPILATION_FAILED'
   | 'PROJECT_OPEN'
   | 'NOT_FOUND'
@@ -48,6 +49,8 @@ export const FAILURE = {
   compilationFailed: { exit: ExitCode.CommandFailed, code: 'COMPILATION_FAILED' },
   testRunError: { exit: ExitCode.CommandFailed, code: 'TEST_RUN_ERROR' },
   testsFailed: { exit: ExitCode.TestsFailed, code: 'TESTS_FAILED' },
+  /** No test ran (none matched the filter): nothing was verified, so no verdict. */
+  noTestsRan: { exit: ExitCode.CommandFailed, code: 'NO_TESTS_RAN' },
   /** Cloud mode with a sign-in that cannot be used (never switched to a local server). */
   notAuthenticated: { exit: ExitCode.CommandFailed, code: 'NOT_AUTHENTICATED' },
   /** Ctrl+C / SIGTERM: not a verdict. */
