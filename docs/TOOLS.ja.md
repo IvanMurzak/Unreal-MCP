@@ -74,7 +74,7 @@
 
 | ツール id | 内容 |
 | --- | --- |
-| `unreal-tool-list` | すべてのツールを一覧表示。`tools/list` で非表示のものも含む（hidden と表示。名前で呼べば実行される）。正規表現の `filter`、`includeDescription`、`includeInputs` |
+| `unreal-tool-list` | すべてのツールを一覧表示。`tools/list` で非表示のものも含む（hidden と表示。名前で呼べば実行される）。正規表現の `filter`、`includeDescription`、`includeInputs`。各行にツールの MCP 動作ヒントを含む(`annotations`。`readOnlyHint` / `destructiveHint` はツールが宣言した場合のみ) |
 
 </details>
 

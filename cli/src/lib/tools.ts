@@ -13,7 +13,13 @@ import { readUProject } from '../utils/project.js';
 
 export const TOOL_LIST_TOOL = 'unreal-tool-list';
 export const TOOLS_CACHE_FILE = 'tools.json';
-const CACHE_SCHEMA = 1;
+// 2: rows carry the tools' MCP behaviour hints (`annotations`); a schema-1 cache, written without them, is read again.
+const CACHE_SCHEMA = 2;
+
+const HINT_KEYS = ['readOnlyHint', 'destructiveHint', 'idempotentHint', 'openWorldHint'] as const;
+
+/** The MCP behaviour hints of a tool, as tools/list carries them; a hint it does not carry is absent. */
+export type ToolAnnotations = Partial<Record<(typeof HINT_KEYS)[number], boolean>>;
 
 export interface ToolInfo {
   name: string;
@@ -24,6 +30,30 @@ export interface ToolInfo {
   description?: string;
   /** `name: type (required), ...` */
   inputs?: string;
+  /** Behaviour hints; absent from a plugin older than the one that lists them. */
+  annotations?: ToolAnnotations;
+}
+
+/** The boolean behaviour hints of an `annotations` object, or undefined when it has none. */
+export function pickAnnotations(annotations: unknown): ToolAnnotations | undefined {
+  if (typeof annotations !== 'object' || annotations === null) return undefined;
+  const picked: ToolAnnotations = {};
+  for (const key of HINT_KEYS) {
+    const value = (annotations as Record<string, unknown>)[key];
+    if (typeof value === 'boolean') picked[key] = value;
+  }
+  return Object.keys(picked).length > 0 ? picked : undefined;
+}
+
+/**
+ * One word for what a tool does to the project, from its hints: `read-only`, `destructive` (may delete or overwrite),
+ * `modifies` (changes the project, never destroys), or undefined when it declares neither `readOnlyHint` nor
+ * `destructiveHint`. As in the MCP spec, a tool that is not read-only is destructive unless it says `destructiveHint: false`.
+ */
+export function behaviourLabel(annotations: ToolAnnotations | undefined): string | undefined {
+  if (annotations?.readOnlyHint === undefined && annotations?.destructiveHint === undefined) return undefined;
+  if (annotations.readOnlyHint === true) return 'read-only';
+  return annotations.destructiveHint === false ? 'modifies' : 'destructive';
 }
 
 export interface ToolsCache {
@@ -93,14 +123,18 @@ export function parseToolList(data: unknown): Pick<ToolsCache, 'tools' | 'availa
   if (!structured || !Array.isArray(structured.tools)) return undefined;
   const tools = (structured.tools as Array<Record<string, unknown>>)
     .filter((t) => typeof t.name === 'string')
-    .map((t): ToolInfo => ({
-      name: t.name as string,
-      title: typeof t.title === 'string' ? t.title : '',
-      visible: t.visible !== false,
-      ...(typeof t.extensionId === 'string' && t.extensionId !== 'core' ? { extensionId: t.extensionId } : {}),
-      ...(typeof t.description === 'string' ? { description: t.description } : {}),
-      ...(typeof t.inputs === 'string' ? { inputs: t.inputs } : {}),
-    }));
+    .map((t): ToolInfo => {
+      const annotations = pickAnnotations(t.annotations);
+      return {
+        name: t.name as string,
+        title: typeof t.title === 'string' ? t.title : '',
+        visible: t.visible !== false,
+        ...(typeof t.extensionId === 'string' && t.extensionId !== 'core' ? { extensionId: t.extensionId } : {}),
+        ...(typeof t.description === 'string' ? { description: t.description } : {}),
+        ...(typeof t.inputs === 'string' ? { inputs: t.inputs } : {}),
+        ...(annotations ? { annotations } : {}),
+      };
+    });
   const extensions = Array.isArray(structured.availableExtensions)
     ? (structured.availableExtensions as Array<Record<string, unknown>>)
       .filter((e) => typeof e.id === 'string' && typeof e.line === 'string')

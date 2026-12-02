@@ -76,7 +76,7 @@
 
 | شناسه ابزار | کار آن |
 | --- | --- |
-| `unreal-tool-list` | فهرست همه ابزارها، از جمله ابزارهای پنهان از `tools/list` (با علامت hidden؛ با فراخوانی با نام همچنان اجرا می‌شوند)؛ `filter` با regex، `includeDescription`، `includeInputs` |
+| `unreal-tool-list` | فهرست همه ابزارها، از جمله ابزارهای پنهان از `tools/list` (با علامت hidden؛ با فراخوانی با نام همچنان اجرا می‌شوند)؛ `filter` با regex، `includeDescription`، `includeInputs`؛ هر سطر راهنماهای رفتاری MCP ابزار را دارد (`annotations`؛ `readOnlyHint` / `destructiveHint` فقط وقتی ابزار آن‌ها را اعلام کرده باشد) |
 
 </details>
 

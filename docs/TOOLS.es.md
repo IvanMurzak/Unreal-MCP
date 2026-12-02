@@ -74,7 +74,7 @@ Los logs, el estado de PIE y la selección son RQL: `console | where Verbosity =
 
 | Id de herramienta | Qué hace |
 | --- | --- |
-| `unreal-tool-list` | Lista todas las herramientas, incluidas las ocultas en `tools/list` (marcadas como ocultas; siguen funcionando si se llaman por nombre); `filter` con regex, `includeDescription`, `includeInputs` |
+| `unreal-tool-list` | Lista todas las herramientas, incluidas las ocultas en `tools/list` (marcadas como ocultas; siguen funcionando si se llaman por nombre); `filter` con regex, `includeDescription`, `includeInputs`; cada fila incluye las indicaciones de comportamiento MCP de la herramienta (`annotations`: `readOnlyHint` / `destructiveHint` solo si la herramienta las declaró) |
 
 </details>
 

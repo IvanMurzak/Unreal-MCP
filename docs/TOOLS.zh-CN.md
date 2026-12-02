@@ -74,7 +74,7 @@
 
 | 工具 id | 作用 |
 | --- | --- |
-| `unreal-tool-list` | 列出所有工具，包括在 `tools/list` 中隐藏的工具（标记为 hidden；按名称调用时仍会运行）；支持正则 `filter`、`includeDescription`、`includeInputs` |
+| `unreal-tool-list` | 列出所有工具，包括在 `tools/list` 中隐藏的工具（标记为 hidden；按名称调用时仍会运行）；支持正则 `filter`、`includeDescription`、`includeInputs`；每行附带工具的 MCP 行为提示（`annotations`；`readOnlyHint` / `destructiveHint` 仅在工具声明时出现） |
 
 </details>
 

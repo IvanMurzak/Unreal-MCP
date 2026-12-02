@@ -76,7 +76,7 @@
 
 | معرّف الأداة | ما تفعله |
 | --- | --- |
-| `unreal-tool-list` | سرد كل الأدوات، بما فيها المخفية عن `tools/list` (مُعلَّمة بأنها hidden؛ وتعمل عند استدعائها بالاسم)؛ `filter` بتعبير regex، و`includeDescription`، و`includeInputs` |
+| `unreal-tool-list` | سرد كل الأدوات، بما فيها المخفية عن `tools/list` (مُعلَّمة بأنها hidden؛ وتعمل عند استدعائها بالاسم)؛ `filter` بتعبير regex، و`includeDescription`، و`includeInputs`؛ ويحمل كل صف تلميحات سلوك MCP للأداة (`annotations`؛ `readOnlyHint` / `destructiveHint` فقط إذا صرّحت بها الأداة) |
 
 </details>
 

@@ -74,7 +74,7 @@ Logs, PIE state and the selection are RQL: `console | where Verbosity == "Error"
 
 | Tool id | What it does |
 | --- | --- |
-| `unreal-tool-list` | List every tool, including the ones hidden from `tools/list` (marked hidden; they still run when called by name); regex `filter`, `includeDescription`, `includeInputs` |
+| `unreal-tool-list` | List every tool, including the ones hidden from `tools/list` (marked hidden; they still run when called by name); regex `filter`, `includeDescription`, `includeInputs`; each row carries the tool's MCP behaviour hints (`annotations`: `readOnlyHint` / `destructiveHint` only when the tool declared them) |
 
 </details>
 

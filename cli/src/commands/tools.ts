@@ -1,6 +1,6 @@
 import { existsSync } from 'fs';
 import { Command } from 'commander';
-import { filterTools, listTools } from '../lib/tools.js';
+import { behaviourLabel, filterTools, listTools } from '../lib/tools.js';
 import { NULLRHI_OPTION_HELP, UNREAL_SESSION_READY_TIMEOUT_MS } from '../lib/session.js';
 import { classifyToolFailure, editorCloseWarning, sessionOutcomeFailure } from '../lib/tool-outcome.js';
 import { ExitCode } from '../utils/exit-codes.js';
@@ -98,9 +98,17 @@ export const toolsCommand = new Command('tools')
     };
     if (!out.machine) {
       const details = opts.details === true || tools.length <= DETAILS_UP_TO;
+      if (tools.some((t) => t.annotations)) {
+        console.log('[read-only] never changes the project; [modifies] changes it; [destructive] may delete or overwrite (MCP tool hints).\n');
+      }
       for (const tool of tools) {
-        console.log(`${tool.name}${tool.visible ? '' : ' (hidden)'}${tool.extensionId ? ` [${tool.extensionId}]` : ''} — ${tool.title}`);
+        const label = behaviourLabel(tool.annotations);
+        console.log(`${tool.name}${tool.visible ? '' : ' (hidden)'}${tool.extensionId ? ` [${tool.extensionId}]` : ''} — ${label ? `[${label}] ` : ''}${tool.title}`);
         if (tool.inputs) console.log(`    inputs: ${tool.inputs}`);
+        if (details && tool.annotations) {
+          const hints = Object.entries(tool.annotations).map(([key, value]) => `${key}=${value}`).join(', ');
+          console.log(`    behaviour: ${label ?? 'not declared'} (${hints})`);
+        }
         if (details && tool.description) console.log(`    ${tool.description.replace(/\n/g, '\n    ')}`);
       }
       const from = result.source === 'cache' ? `cached ${result.cache.savedAt}; --refresh asks the editor` : 'from the editor';
