@@ -74,7 +74,7 @@ Logs, PIE state और selection RQL से मिलते हैं: `console 
 
 | Tool id | यह क्या करता है |
 | --- | --- |
-| `unreal-tool-list` | हर tool की सूची, उनकी भी जो `tools/list` से छिपे हैं (hidden के रूप में चिह्नित; नाम से call करने पर वे फिर भी चलते हैं); regex `filter`, `includeDescription`, `includeInputs` |
+| `unreal-tool-list` | हर tool की सूची, उनकी भी जो `tools/list` से छिपे हैं (hidden के रूप में चिह्नित; नाम से call करने पर वे फिर भी चलते हैं); regex `filter`, `includeDescription`, `includeInputs`; हर row में tool के MCP behaviour hints (`annotations`; `readOnlyHint` / `destructiveHint` सिर्फ़ तब जब tool ने उन्हें declare किया हो) |
 
 </details>
 

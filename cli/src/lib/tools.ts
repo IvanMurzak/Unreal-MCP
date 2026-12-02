@@ -13,7 +13,8 @@ import { readUProject } from '../utils/project.js';
 
 export const TOOL_LIST_TOOL = 'unreal-tool-list';
 export const TOOLS_CACHE_FILE = 'tools.json';
-const CACHE_SCHEMA = 1;
+// 2: rows carry the tools' MCP behaviour hints (`annotations`); a schema-1 cache, written without them, is read again.
+const CACHE_SCHEMA = 2;
 
 const HINT_KEYS = ['readOnlyHint', 'destructiveHint', 'idempotentHint', 'openWorldHint'] as const;
 

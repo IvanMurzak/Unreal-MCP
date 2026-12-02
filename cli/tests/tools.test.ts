@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import * as fs from 'fs';
 import * as path from 'path';
 import { execFileSync } from 'child_process';
@@ -133,12 +133,18 @@ describe('behaviour hints', () => {
 
 describe('tools command', () => {
   const CLI = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', 'bin', 'unreal-mcp-cli.js');
-  // UNREAL_MCP_TOOLS (a tool whitelist) would keep listTools from writing the cache this test reads.
-  const cli = (args: string[]): string => execFileSync('node', [CLI, ...args], { encoding: 'utf-8', timeout: 20_000, env: { ...process.env, UNREAL_MCP_TOOLS: '' } });
+  // --no-start: a missing cache fails fast instead of starting an editor.
+  const cli = (args: string[]): string => execFileSync('node', [CLI, ...args, '--no-start'], { encoding: 'utf-8', timeout: 20_000 });
 
   it('marks each tool read-only / destructive (from the cache, editor closed) and carries the hints in json', async () => {
     const dir = project();
-    await listTools({ projectDir: dir, run: fakeRun().run });
+    // UNREAL_MCP_TOOLS (a tool whitelist) would keep listTools from writing the cache this test reads.
+    vi.stubEnv('UNREAL_MCP_TOOLS', '');
+    try {
+      await listTools({ projectDir: dir, run: fakeRun().run });
+    } finally {
+      vi.unstubAllEnvs();
+    }
     const text = cli(['tools', dir]);
     expect(text).toContain('[read-only] never changes the project');
     expect(text).toContain('rql-query — [read-only] RQL Query');
