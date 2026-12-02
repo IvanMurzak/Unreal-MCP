@@ -106,6 +106,7 @@ struct MutationPolicy {
     std::function<std::optional<Value>(const TypeDescriptor& type, const Value& outer)> create_for_literal;
     /// The advice that ends the engine-object refusal for a type (spec §4.5), replacing "pass an existing one (e.g.
     /// ref("…"))", e.g. "use unreal.find(…) or an asset path"; empty keeps the default.
+    /// The refusal of an excluded type ends with it as well.
     std::function<std::string(const TypeDescriptor& type)> literal_refusal_hint;
     /// Lazy subtype lookup for an object literal's "$type" (spec §13 "Subtype lookup"): (target, name) -> a descriptor of
     /// the target's kind that is or derives from the target, or nullptr. Asked only when no registered subtype matches;
