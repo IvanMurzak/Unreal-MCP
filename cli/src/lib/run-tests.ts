@@ -255,10 +255,7 @@ export async function runAutomationTests(options: RunTestsOptions = {}): Promise
   if (spawnError) {
     return { kind: 'failure', reason: 'unreachable', message: `Could not start ${binary}: ${spawnError.message}`, warnings, ...run };
   }
-  if (!summary && noTestsMatched) {
-    summary = { total: 0, passed: 0, failed: 0, notRun: 0, durationSeconds: 0, tests: [] };
-  }
-  if (!summary) {
+  if (!summary && !noTestsMatched) {
     return {
       kind: 'failure',
       reason: 'no-verdict',
@@ -268,7 +265,7 @@ export async function runAutomationTests(options: RunTestsOptions = {}): Promise
       ...run,
     };
   }
-  if (summary.total === 0) {
+  if (!summary || summary.total === 0) {
     return {
       kind: 'failure',
       reason: 'no-tests',
