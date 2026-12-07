@@ -33,7 +33,7 @@
 
 Unreal's editor is C++, so the .NET MCP host runs next to it as a small **sidecar** (`unreal-mcp-bridge`) that the plugin starts, watches and restarts for you. Design details: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
 
-**Status:** [latest release](https://github.com/IvanMurzak/Unreal-MCP/releases/latest) (plugin, sidecar and CLI share one version) · Unreal Engine 5.5–5.8 · sidecar builds for Windows x64, macOS (Intel and Apple silicon) and Linux x64 · each release is tested on Windows (UE 5.5–5.8) and macOS (UE 5.7, 5.8) · available on [Fab](https://www.fab.com/listings/d1d5cbef-0aaa-4516-a309-92f39dee0c33) and [GitHub Releases](https://github.com/IvanMurzak/Unreal-MCP/releases).
+**Status:** [latest release](https://github.com/IvanMurzak/Unreal-MCP/releases/latest) (plugin, sidecar and CLI share one version) · Unreal Engine 5.5–5.9 · sidecar builds for Windows x64, macOS (Intel and Apple silicon) and Linux x64 · each release is tested on Windows (UE 5.5–5.9) and macOS (UE 5.7, 5.8) · available on [Fab](https://www.fab.com/listings/d1d5cbef-0aaa-4516-a309-92f39dee0c33) and [GitHub Releases](https://github.com/IvanMurzak/Unreal-MCP/releases).
 
 ## Features
 
@@ -69,7 +69,7 @@ Unreal's editor is C++, so the .NET MCP host runs next to it as a small **sideca
 
 ## Requirements
 
-- **Unreal Engine 5.5 – 5.8** (the release pipeline validates each of them).
+- **Unreal Engine 5.5 – 5.9** (the release pipeline validates each of them).
 - **A C++ project**, because the plugin ships as source and Unreal compiles its modules for your project with your platform's C++ toolchain. A Blueprint-only project becomes a C++ project in one step: in the editor, **Tools → New C++ Class…** and create any class. A new project: `unreal-mcp-cli create-project ./MyGame` scaffolds a minimal C++ one. The Fab build needs no C++ project: the Epic Games Launcher installs it precompiled.
 - **No .NET install.** The MCP host is a self-contained .NET program (`unreal-mcp-bridge`) bundled inside the plugin for your platform; the plugin starts and restarts it. (The Fab build has no executables: its **Get bridge** button opens the release page, and you extract the bridge into the plugin's bridge folder once.) Only building the bridge from source needs the .NET 10 SDK.
 - **Node.js 22.14+**, only for `unreal-mcp-cli` (an npm package; 22.14 is its minimum Node version).

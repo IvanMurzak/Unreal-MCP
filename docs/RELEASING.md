@@ -52,9 +52,9 @@ npm/tag/Release/Discord job.
 
 | Workflow | Trigger | What it does |
 | --- | --- | --- |
-| `test_pull_request.yml` | `pull_request` to `main` (+ manual) | Fans out the PR test legs: bridge build+xUnit (ubuntu + windows), cli node 22/24/26, and — when a runner is registered — the UE 5.8 plugin BuildPlugin + Automation leg. A PR changing only `docs/**` and the root `AGENTS.md` skips the legs and stays green through the `docs-only gate` job (`.github/scripts/docs-only.mjs`); a dispatch or a `train/` label always runs in full. |
+| `test_pull_request.yml` | `pull_request` to `main` (+ manual) | Fans out the PR test legs: bridge build+xUnit (ubuntu + windows), cli node 22/24/26, and — when a runner is registered — the UE 5.5–5.9 plugin BuildPlugin + Automation legs. A PR changing only `docs/**` and the root `AGENTS.md` skips the legs and stays green through the `docs-only gate` job (`.github/scripts/docs-only.mjs`); a dispatch or a `train/` label always runs in full. |
 | `test_cli.yml` | `workflow_call` (reusable) | Builds + tests `unreal-mcp-cli` on Node 22, 24 & 26. Called by both `test_pull_request.yml` and `release.yml`. |
-| `release.yml` | manual `workflow_dispatch` **only** | Dispatch-only release: builds + **code-signs** the self-contained bridge per RID, validates the plugin Automation leg across UE 5.5/5.6/5.7/5.8, publishes a dedicated **source** plugin asset for CLI installs and an executable-free **Fab** asset, **bundles the signed sidecar into the packaged plugin** (BuildPlugin), builds a **prebuilt Win64 plugin per supported engine**, and (on a real run) publishes `unreal-mcp-cli` to npm, cuts the GitHub Release + tag, verifies both, and announces in Discord. `dry_run=true` rehearses everything without publishing. |
+| `release.yml` | manual `workflow_dispatch` **only** | Dispatch-only release: builds + **code-signs** the self-contained bridge per RID, validates the plugin Automation leg across UE 5.5/5.6/5.7/5.8/5.9, publishes a dedicated **source** plugin asset for CLI installs and an executable-free **Fab** asset, **bundles the signed sidecar into the packaged plugin** (BuildPlugin), builds a **prebuilt Win64 plugin per supported engine**, and (on a real run) publishes `unreal-mcp-cli` to npm, cuts the GitHub Release + tag, verifies both, and announces in Discord. `dry_run=true` rehearses everything without publishing. |
 
 ### The signed self-bootstrapping sidecar bundle (release.yml artifact graph)
 
@@ -110,7 +110,7 @@ artifact jobs in `release.yml`:
 
 A Blueprint-only (content-only) project has no C++ target, and building the source asset there costs
 1–5 minutes and ~1.1 GB of intermediates. So every release also ships the plugin **already built** for
-the editor on Windows, one zip per supported engine minor (`ue_ci.py` `ENGINES`, today 5.5, 5.6, 5.7, 5.8):
+the editor on Windows, one zip per supported engine minor (`ue_ci.py` `ENGINES`, today 5.5, 5.6, 5.7, 5.8, 5.9):
 
 | Asset | What it is |
 | --- | --- |
@@ -503,12 +503,13 @@ which are not available on GitHub-hosted runners. Every self-hosted job asks for
 the engine-versioned label of the engine it builds with — `unreal-<major>-<minor>`,
 e.g. `unreal-5-8` for UE 5.8 — so a job only lands on a machine that has that engine
 installed. A runner advertises one such label per installed engine. The release
-matrix validates UE 5.5/5.6/5.7/5.8.
+matrix validates UE 5.5/5.6/5.7/5.8/5.9.
 
 **Which OS.** The PR `plugin` job (`test_pull_request.yml`) asks only for `self-hosted`
 + the engine label, so a Windows, macOS or Linux runner can take a leg, whichever is
 free. The release workflows are deterministic instead: `release.yml`'s `plugin` runs
-every engine on Windows plus UE 5.7/5.8 on macOS, and `release_extensions.yml`'s `test`
+every engine on Windows plus UE 5.7/5.8 on macOS (no macOS runner has UE 5.9 yet, so 5.9 is
+Windows only, in the PR legs too), and `release_extensions.yml`'s `test`
 runs 5.7/5.8 on both, each leg pinned by its OS label (`windows`, `macos`).
 The `.github/actions/ue-env` action (`.github/scripts/ue_env.py`) resolves
 that runner's engine (`UE_ROOT_<major>_<minor>` in the runner's environment, else the
@@ -534,7 +535,7 @@ MSVC-only or clang-only compile error can slip through a PR; the release matrix 
 > (labels `self-hosted`, `Windows`, `X64`, `rm-autoscale-win-x64`, `unreal-5-x`) are registered against
 > `IvanMurzak/Unreal-MCP`, and the repository variable `UNREAL_RUNNER_READY` is
 > set to `true`. The
-> `plugin BuildPlugin + Automation` leg covers UE 5.5–5.8 in `test_pull_request.yml`
+> `plugin BuildPlugin + Automation` leg covers UE 5.5–5.9 in `test_pull_request.yml`
 > (same-repo PRs) and in `release.yml` (real releases and dry-runs; there per OS, see
 > *Which OS*), so an API missing on an older engine fails the PR instead of the
 > release. The PR matrix has no `max-parallel`: all legs queue at once and whichever machine
@@ -679,13 +680,14 @@ runner-manager: `runner-manager repo add IvanMurzak/Unreal-MCP --host-label <hos
 --max-capacity 1 --label unreal-5-8 --label unreal-5-7`, then `repo add-label … --label
 self-hosted`. The Windows runner, which also serves the Windows-only jobs:
 
-1. On a Windows machine with UE 5.5, 5.6, 5.7, and 5.8 installed at the standard
-   Epic paths (`C:\Program Files\Epic Games\UE_5.5` through `UE_5.8`), register a
+1. On a Windows machine with UE 5.5, 5.6, 5.7, 5.8 and 5.9 installed at the standard
+   Epic paths (`C:\Program Files\Epic Games\UE_5.5` through `UE_5.9`, or elsewhere with
+   `UE_ROOT_<major>_<minor>` in the runner's environment), register a
    self-hosted runner against `IvanMurzak/Unreal-MCP`:
    *Settings → Actions → Runners → New self-hosted runner* (Windows x64). Follow
    the `./config.cmd` steps GitHub shows.
 2. Give the runner the labels `self-hosted`, `windows`, and one
-   **`unreal-<major>-<minor>`** label per installed engine (`unreal-5-5` … `unreal-5-8`).
+   **`unreal-<major>-<minor>`** label per installed engine (`unreal-5-5` … `unreal-5-9`).
 3. Keep the Unreal-MCP policy at `runner-manager repo set-capacity IvanMurzak/Unreal-MCP
    --max-capacity 1` (see *Which OS*).
 4. Set the repository variables (below).
