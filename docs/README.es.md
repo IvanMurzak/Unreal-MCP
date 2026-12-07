@@ -33,7 +33,7 @@
 
 El editor de Unreal está escrito en C++, así que el host MCP de .NET se ejecuta a su lado como un pequeño **sidecar** (`unreal-mcp-bridge`) que el plugin inicia, vigila y reinicia por ti. Detalles del diseño: [docs/ARCHITECTURE.md](ARCHITECTURE.md).
 
-**Estado:** [última release](https://github.com/IvanMurzak/Unreal-MCP/releases/latest) (el plugin, el sidecar y la CLI comparten una versión) · Unreal Engine 5.5–5.9 · el sidecar se compila para Windows x64, macOS (Intel y Apple silicon) y Linux x64 · cada release se prueba en Windows (UE 5.5–5.9) y macOS (UE 5.7, 5.8) · disponible en [Fab](https://www.fab.com/listings/d1d5cbef-0aaa-4516-a309-92f39dee0c33) y en [GitHub Releases](https://github.com/IvanMurzak/Unreal-MCP/releases).
+**Estado:** [última release](https://github.com/IvanMurzak/Unreal-MCP/releases/latest) (el plugin, el sidecar y la CLI comparten una versión) · Unreal Engine 5.5–5.9 Preview · el sidecar se compila para Windows x64, macOS (Intel y Apple silicon) y Linux x64 · cada release se prueba en Windows (UE 5.5–5.9) y macOS (UE 5.7, 5.8) · disponible en [Fab](https://www.fab.com/listings/d1d5cbef-0aaa-4516-a309-92f39dee0c33) y en [GitHub Releases](https://github.com/IvanMurzak/Unreal-MCP/releases).
 
 ## Características
 
@@ -69,7 +69,7 @@ El editor de Unreal está escrito en C++, así que el host MCP de .NET se ejecut
 
 ## Requisitos
 
-- **Unreal Engine 5.5 – 5.9** (el pipeline de release valida cada una).
+- **Unreal Engine 5.5 – 5.9 Preview** (el pipeline de release valida cada una).
 - **Un proyecto C++**, porque el plugin se distribuye como código fuente y Unreal compila sus módulos para tu proyecto con la toolchain de C++ de tu plataforma. Un proyecto solo de Blueprints pasa a ser C++ en un paso: en el editor, **Tools → New C++ Class…** y crea cualquier clase. Para un proyecto nuevo, `unreal-mcp-cli create-project ./MyGame` genera uno mínimo en C++. La build de Fab no necesita un proyecto C++: el Epic Games Launcher la instala precompilada.
 - **Sin instalar .NET.** El host MCP es un programa .NET autocontenido (`unreal-mcp-bridge`) incluido en el plugin para tu plataforma; el plugin lo inicia y lo reinicia. (La build de Fab no contiene ejecutables: su botón **Get bridge** abre la página de la release y extraes el bridge en la carpeta del bridge del plugin una sola vez.) Solo compilar el bridge desde el código fuente requiere el SDK de .NET 10.
 - **Node.js 22.14+**, solo para `unreal-mcp-cli` (un paquete npm; 22.14 es su versión mínima de Node).

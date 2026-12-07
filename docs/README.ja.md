@@ -33,7 +33,7 @@
 
 Unreal のエディターは C++ なので、.NET の MCP ホストは小さな**サイドカー**（`unreal-mcp-bridge`）としてその隣で動きます。サイドカーの起動、監視、再起動はプラグインが行います。設計の詳細: [docs/ARCHITECTURE.md](ARCHITECTURE.md)。
 
-**ステータス：**[最新リリース](https://github.com/IvanMurzak/Unreal-MCP/releases/latest)（プラグイン、sidecar、CLI は同じバージョン番号）· Unreal Engine 5.5–5.9 · sidecar は Windows x64、macOS（Intel と Apple シリコン）、Linux x64 向けにビルド · 各リリースは Windows（UE 5.5–5.9）と macOS（UE 5.7、5.8）でテスト · [Fab](https://www.fab.com/listings/d1d5cbef-0aaa-4516-a309-92f39dee0c33) と [GitHub Releases](https://github.com/IvanMurzak/Unreal-MCP/releases) で入手できます。
+**ステータス：**[最新リリース](https://github.com/IvanMurzak/Unreal-MCP/releases/latest)（プラグイン、sidecar、CLI は同じバージョン番号）· Unreal Engine 5.5–5.9 Preview · sidecar は Windows x64、macOS（Intel と Apple シリコン）、Linux x64 向けにビルド · 各リリースは Windows（UE 5.5–5.9）と macOS（UE 5.7、5.8）でテスト · [Fab](https://www.fab.com/listings/d1d5cbef-0aaa-4516-a309-92f39dee0c33) と [GitHub Releases](https://github.com/IvanMurzak/Unreal-MCP/releases) で入手できます。
 
 ## 特長
 
@@ -69,7 +69,7 @@ Unreal のエディターは C++ なので、.NET の MCP ホストは小さな*
 
 ## 必要環境
 
-- **Unreal Engine 5.5 – 5.9**（リリースパイプラインが各バージョンを検証）。
+- **Unreal Engine 5.5 – 5.9 Preview**（リリースパイプラインが各バージョンを検証）。
 - **C++ プロジェクト**。プラグインはソースで配布され、Unreal があなたのプラットフォームの C++ ツールチェーンでプロジェクト向けにモジュールをコンパイルするためです。Blueprint のみのプロジェクトは 1 ステップで C++ プロジェクトになります：エディターで **Tools → New C++ Class…** から任意のクラスを作成します。新規プロジェクトは `unreal-mcp-cli create-project ./MyGame` で最小の C++ プロジェクトを生成できます。Fab 版は Epic Games Launcher がコンパイル済みの状態でインストールするため、C++ プロジェクトは不要です。
 - **.NET のインストールは不要。**MCP ホストは自己完結型の .NET プログラム（`unreal-mcp-bridge`）で、プラットフォームごとにプラグインに同梱され、プラグインが起動・再起動します。（Fab 版には実行ファイルが含まれません。**Get bridge** ボタンでリリースページを開き、bridge をプラグインの bridge フォルダーに一度だけ展開します。）.NET 10 SDK が必要なのは bridge をソースからビルドする場合だけです。
 - **Node.js 22.14+**。`unreal-mcp-cli` にのみ必要です（npm パッケージで、22.14 が最低 Node バージョン）。

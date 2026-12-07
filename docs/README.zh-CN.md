@@ -33,7 +33,7 @@
 
 Unreal 编辑器是 C++ 编写的，所以 .NET MCP 宿主作为一个小型**边车进程**（`unreal-mcp-bridge`）在它旁边运行，由插件负责启动、监控和重启。设计细节：[docs/ARCHITECTURE.md](ARCHITECTURE.md)。
 
-**状态：**[最新版本](https://github.com/IvanMurzak/Unreal-MCP/releases/latest)（插件、sidecar 和 CLI 共用同一版本号）· Unreal Engine 5.5–5.9 · sidecar 构建覆盖 Windows x64、macOS（Intel 与 Apple 芯片）和 Linux x64 · 每个版本都在 Windows（UE 5.5–5.9）和 macOS（UE 5.7、5.8）上测试 · 可从 [Fab](https://www.fab.com/listings/d1d5cbef-0aaa-4516-a309-92f39dee0c33) 和 [GitHub Releases](https://github.com/IvanMurzak/Unreal-MCP/releases) 获取。
+**状态：**[最新版本](https://github.com/IvanMurzak/Unreal-MCP/releases/latest)（插件、sidecar 和 CLI 共用同一版本号）· Unreal Engine 5.5–5.9 Preview · sidecar 构建覆盖 Windows x64、macOS（Intel 与 Apple 芯片）和 Linux x64 · 每个版本都在 Windows（UE 5.5–5.9）和 macOS（UE 5.7、5.8）上测试 · 可从 [Fab](https://www.fab.com/listings/d1d5cbef-0aaa-4516-a309-92f39dee0c33) 和 [GitHub Releases](https://github.com/IvanMurzak/Unreal-MCP/releases) 获取。
 
 ## 功能
 
@@ -69,7 +69,7 @@ Unreal 编辑器是 C++ 编写的，所以 .NET MCP 宿主作为一个小型**�
 
 ## 系统要求
 
-- **Unreal Engine 5.5 – 5.9**（发布流水线会逐一验证）。
+- **Unreal Engine 5.5 – 5.9 Preview**（发布流水线会逐一验证）。
 - **C++ 项目**，因为插件以源码形式发布，Unreal 会用你平台的 C++ 工具链为你的项目编译它的模块。纯 Blueprint 项目一步即可变成 C++ 项目：在编辑器中选择 **Tools → New C++ Class…** 并创建任意类。新项目可用 `unreal-mcp-cli create-project ./MyGame` 生成一个最小的 C++ 项目。Fab 版本无需 C++ 项目：Epic Games Launcher 会安装预编译好的版本。
 - **无需安装 .NET。**MCP 主机是一个自包含的 .NET 程序（`unreal-mcp-bridge`），按你的平台打包在插件内；插件负责启动和重启它。（Fab 版本不含可执行文件：它的 **Get bridge** 按钮会打开发布页面，你只需把 bridge 解压到插件的 bridge 文件夹一次。）只有从源码构建 bridge 才需要 .NET 10 SDK。
 - **Node.js 22.14+**，仅 `unreal-mcp-cli` 需要（它是 npm 包，22.14 是其最低 Node 版本）。

@@ -33,7 +33,7 @@
 
 Unreal का editor C++ में है, इसलिए .NET MCP host उसके साथ एक छोटे **sidecar** (`unreal-mcp-bridge`) के रूप में चलता है, जिसे plugin आपके लिए शुरू करता है, उस पर नज़र रखता है और ज़रूरत पर restart करता है। डिज़ाइन का विवरण: [docs/ARCHITECTURE.md](ARCHITECTURE.md)।
 
-**स्थिति:** [latest release](https://github.com/IvanMurzak/Unreal-MCP/releases/latest) (plugin, sidecar और CLI का version एक ही होता है) · Unreal Engine 5.5–5.9 · sidecar Windows x64, macOS (Intel और Apple silicon) और Linux x64 के लिए build होता है · हर release Windows (UE 5.5–5.9) और macOS (UE 5.7, 5.8) पर test होता है · [Fab](https://www.fab.com/listings/d1d5cbef-0aaa-4516-a309-92f39dee0c33) और [GitHub Releases](https://github.com/IvanMurzak/Unreal-MCP/releases) पर उपलब्ध।
+**स्थिति:** [latest release](https://github.com/IvanMurzak/Unreal-MCP/releases/latest) (plugin, sidecar और CLI का version एक ही होता है) · Unreal Engine 5.5–5.9 Preview · sidecar Windows x64, macOS (Intel और Apple silicon) और Linux x64 के लिए build होता है · हर release Windows (UE 5.5–5.9) और macOS (UE 5.7, 5.8) पर test होता है · [Fab](https://www.fab.com/listings/d1d5cbef-0aaa-4516-a309-92f39dee0c33) और [GitHub Releases](https://github.com/IvanMurzak/Unreal-MCP/releases) पर उपलब्ध।
 
 ## विशेषताएँ
 
@@ -69,7 +69,7 @@ Unreal का editor C++ में है, इसलिए .NET MCP host उस�
 
 ## आवश्यकताएँ
 
-- **Unreal Engine 5.5 – 5.9** (release pipeline हर एक को validate करती है)।
+- **Unreal Engine 5.5 – 5.9 Preview** (release pipeline हर एक को validate करती है)।
 - **एक C++ project**, क्योंकि plugin source के रूप में आता है और Unreal आपके platform के C++ toolchain से आपके project के लिए उसके modules compile करता है। Blueprint-only project एक कदम में C++ project बन जाता है: editor में **Tools → New C++ Class…** से कोई भी class बनाएँ। नए project के लिए `unreal-mcp-cli create-project ./MyGame` एक minimal C++ project बनाता है। Fab build के लिए C++ project ज़रूरी नहीं: Epic Games Launcher उसे precompiled install करता है।
 - **.NET install की ज़रूरत नहीं।** MCP host एक self-contained .NET program (`unreal-mcp-bridge`) है जो आपके platform के लिए plugin के अंदर bundled है; plugin उसे start और restart करता है। (Fab build में कोई executable नहीं होता: उसका **Get bridge** button release page खोलता है, और आप bridge को plugin के bridge folder में एक बार extract करते हैं।) सिर्फ़ bridge को source से build करने के लिए .NET 10 SDK चाहिए।
 - **Node.js 22.14+**, सिर्फ़ `unreal-mcp-cli` के लिए (एक npm package; 22.14 उसका minimum Node version है)।

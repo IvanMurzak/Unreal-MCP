@@ -39,7 +39,7 @@
 
 محرر Unreal مكتوب بـ C++، لذلك يعمل مضيف MCP المبني على .NET بجانبه كعملية مرافقة صغيرة (**sidecar**) باسم `unreal-mcp-bridge`، تشغّلها الإضافة وتراقبها وتعيد تشغيلها نيابة عنك. تفاصيل التصميم: [docs/ARCHITECTURE.md](ARCHITECTURE.md).
 
-‏**الحالة:** [أحدث إصدار](https://github.com/IvanMurzak/Unreal-MCP/releases/latest) (الإضافة وsidecar وCLI تتشارك رقم إصدار واحدًا) · Unreal Engine 5.5–5.9 · يُبنى sidecar لـ Windows x64 وmacOS (Intel وApple silicon) وLinux x64 · يُختبر كل إصدار على Windows (UE 5.5–5.9) وmacOS (UE 5.7، 5.8) · متاح على [Fab](https://www.fab.com/listings/d1d5cbef-0aaa-4516-a309-92f39dee0c33) و[GitHub Releases](https://github.com/IvanMurzak/Unreal-MCP/releases).
+‏**الحالة:** [أحدث إصدار](https://github.com/IvanMurzak/Unreal-MCP/releases/latest) (الإضافة وsidecar وCLI تتشارك رقم إصدار واحدًا) · Unreal Engine 5.5–5.9 Preview · يُبنى sidecar لـ Windows x64 وmacOS (Intel وApple silicon) وLinux x64 · يُختبر كل إصدار على Windows (UE 5.5–5.9) وmacOS (UE 5.7، 5.8) · متاح على [Fab](https://www.fab.com/listings/d1d5cbef-0aaa-4516-a309-92f39dee0c33) و[GitHub Releases](https://github.com/IvanMurzak/Unreal-MCP/releases).
 
 ## الميزات
 
@@ -75,7 +75,7 @@
 
 ## المتطلبات
 
-- ‏**Unreal Engine 5.5 – 5.9** (يتحقق خط الإصدار من كل منها).
+- ‏**Unreal Engine 5.5 – 5.9 Preview** (يتحقق خط الإصدار من كل منها).
 - **مشروع C++**، لأن الإضافة تُوزَّع كشيفرة مصدرية ويجمّع Unreal وحداتها لمشروعك بسلسلة أدوات C++ الخاصة بمنصتك. يتحول مشروع Blueprint فقط إلى مشروع C++ بخطوة واحدة: في المحرر، **Tools → New C++ Class…** وأنشئ أي صنف. لمشروع جديد، ينشئ `unreal-mcp-cli create-project ./MyGame` مشروع C++ بسيطًا. لا يحتاج إصدار Fab إلى مشروع C++: يثبّته Epic Games Launcher مُجمَّعًا مسبقًا.
 - **لا حاجة إلى تثبيت .NET.** مضيف MCP برنامج .NET مستقل (`unreal-mcp-bridge`) مضمَّن داخل الإضافة لمنصتك؛ تشغّله الإضافة وتعيد تشغيله. (إصدار Fab لا يحتوي ملفات تنفيذية: يفتح زر **Get bridge** صفحة الإصدار، وتستخرج أنت الـ bridge في مجلد الـ bridge الخاص بالإضافة مرة واحدة.) لا يلزم .NET 10 SDK إلا لبناء الـ bridge من المصدر.
 - ‏**Node.js 22.14+**، لـ `unreal-mcp-cli` فقط (حزمة npm؛ 22.14 هو أدنى إصدار Node لها).

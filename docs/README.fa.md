@@ -39,7 +39,7 @@
 
 ویرایشگر Unreal با C++ نوشته شده است، بنابراین میزبان MCP مبتنی بر .NET در کنار آن به صورت یک **sidecar** (فرایند همراه) کوچک (`unreal-mcp-bridge`) اجرا می‌شود که پلاگین آن را برایتان اجرا، پایش و در صورت نیاز دوباره راه‌اندازی می‌کند. جزئیات طراحی: [docs/ARCHITECTURE.md](ARCHITECTURE.md).
 
-‏**وضعیت:** [آخرین نسخه](https://github.com/IvanMurzak/Unreal-MCP/releases/latest) (پلاگین، sidecar و CLI یک شماره نسخه مشترک دارند) · Unreal Engine 5.5–5.9 · sidecar برای Windows x64، macOS (Intel و Apple silicon) و Linux x64 ساخته می‌شود · هر نسخه روی Windows (UE 5.5–5.9) و macOS (UE 5.7، 5.8) تست می‌شود · در [Fab](https://www.fab.com/listings/d1d5cbef-0aaa-4516-a309-92f39dee0c33) و [GitHub Releases](https://github.com/IvanMurzak/Unreal-MCP/releases) در دسترس است.
+‏**وضعیت:** [آخرین نسخه](https://github.com/IvanMurzak/Unreal-MCP/releases/latest) (پلاگین، sidecar و CLI یک شماره نسخه مشترک دارند) · Unreal Engine 5.5–5.9 Preview · sidecar برای Windows x64، macOS (Intel و Apple silicon) و Linux x64 ساخته می‌شود · هر نسخه روی Windows (UE 5.5–5.9) و macOS (UE 5.7، 5.8) تست می‌شود · در [Fab](https://www.fab.com/listings/d1d5cbef-0aaa-4516-a309-92f39dee0c33) و [GitHub Releases](https://github.com/IvanMurzak/Unreal-MCP/releases) در دسترس است.
 
 ## ویژگی‌ها
 
@@ -75,7 +75,7 @@
 
 ## پیش‌نیازها
 
-- ‏**Unreal Engine 5.5 – 5.9** (خط انتشار هر کدام را اعتبارسنجی می‌کند).
+- ‏**Unreal Engine 5.5 – 5.9 Preview** (خط انتشار هر کدام را اعتبارسنجی می‌کند).
 - **یک پروژه C++**، چون پلاگین به صورت سورس ارائه می‌شود و Unreal ماژول‌های آن را با toolchain مربوط به C++ پلتفرم شما برای پروژه‌تان کامپایل می‌کند. یک پروژه فقط-Blueprint در یک قدم به پروژه C++ تبدیل می‌شود: در ویرایشگر، **Tools → New C++ Class…** و هر کلاسی بسازید. برای پروژه جدید، `unreal-mcp-cli create-project ./MyGame` یک پروژه C++ حداقلی می‌سازد. نسخه Fab به پروژه C++ نیاز ندارد: Epic Games Launcher آن را از پیش کامپایل‌شده نصب می‌کند.
 - **بدون نصب .NET.** میزبان MCP یک برنامه .NET خودکفا (`unreal-mcp-bridge`) است که برای پلتفرم شما درون پلاگین قرار دارد؛ پلاگین آن را اجرا و دوباره راه‌اندازی می‌کند. (نسخه Fab فایل اجرایی ندارد: دکمه **Get bridge** صفحه release را باز می‌کند و شما bridge را یک بار در پوشه bridge پلاگین استخراج می‌کنید.) فقط ساخت bridge از سورس به .NET 10 SDK نیاز دارد.
 - ‏**Node.js 22.14+**، فقط برای `unreal-mcp-cli` (یک پکیج npm؛ 22.14 حداقل نسخه Node آن است).
