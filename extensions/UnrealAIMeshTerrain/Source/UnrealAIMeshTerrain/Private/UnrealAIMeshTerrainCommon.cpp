@@ -882,6 +882,10 @@ namespace UnrealAIMeshTerrain
 		AMeshPartition* Terrain = Generator.GetMegaMesh();
 		if (!Label.IsEmpty())
 			Terrain->SetActorLabel(Label);
+		// The generator's base meshes are only flagged as assigned (UE 5.9 lists them at the component's next Update): list
+		// them now, so Modifiers / DestroyTerrain see them right away. A no-op when nothing is pending.
+		if (UMeshPartitionEditorComponent* Component = EditorComponent(Terrain))
+			Component->UpdateModifierList();
 		return Terrain;
 	}
 
@@ -890,6 +894,9 @@ namespace UnrealAIMeshTerrain
 		if (!IsValid(Terrain))
 			return;
 		UWorld* World = Terrain->GetWorld();
+		// Modifiers spawned since the component's last Update are not listed yet (see SpawnFlatTerrain): list them first.
+		if (UMeshPartitionEditorComponent* Component = EditorComponent(Terrain))
+			Component->UpdateModifierList();
 		// The terrain's own actors go whole: its base meshes (attached to it) and modifier actors whose modifiers all shape
 		// it. A modifier on any other actor (a Blueprint, an actor that also shapes another terrain) goes alone, as Remove does.
 		TArray<AActor*> Actors;
