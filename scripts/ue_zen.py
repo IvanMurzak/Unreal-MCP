@@ -8,7 +8,8 @@ access denied") ZenLocal stays down and the editor dies at startup with "no writ
 
 So each launch gets its own Zen: `-ZenDataPath` (a data dir of this checkout, which keeps the DDC warm between
 runs) and `-ini:Engine:[Zen.AutoLaunch]:DesiredPort` (a port derived from that dir, never 8558). Its zenserver then
-never meets another one, in either direction. UE 5.5 to 5.8 read both the same way (ZenServerInterface.cpp).
+never meets another one, in either direction. UE 5.5 to 5.9 read both the same way (ZenServerInterface.cpp; 5.9's
+opt-in `[Zen.AutoLaunch] bDesiredPortFromDataPath`, which would replace DesiredPort, is off by default).
 """
 from __future__ import annotations
 

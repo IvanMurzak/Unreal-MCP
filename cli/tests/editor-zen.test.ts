@@ -27,7 +27,7 @@ function tmp(): string {
   return d;
 }
 
-// The engine's wording (ZenServerInterface.cpp, UE 5.5 to 5.8), as an editor log writes it.
+// The engine's wording (ZenServerInterface.cpp, UE 5.5 to 5.9), as an editor log writes it.
 const FOUND = '[2026.11.27-09.00.01:000][  0]LogZenServiceInstance: Display: Found existing instance running on port 8558 with different data directory, will attempt shutdown';
 const TERMINATE = '[2026.11.27-09.00.01:100][  0]LogZenServiceInstance: Warning: Failed to terminate zenserver process with pid 32088: access denied';
 const LAUNCH = "[2026.11.27-09.00.02:000][  0]LogZenServiceInstance: Warning: Failed launch service using executable 'C:/Users/u/AppData/Local/UnrealEngine/Common/Zen/Install/zenserver.exe' on port 8558";
