@@ -110,14 +110,14 @@ handshake is independent of it. NuGet pins: see `bridge/AGENTS.md`.
 
 `test_pull_request.yml` (`test-pull-request`) on PRs into `main`: bridge build + xUnit (ubuntu + windows),
 `test-cli` on Node 22, 24 and 26 (`test_cli.yml`), and two UE jobs — `plugin BuildPlugin + Automation` and
-`connection + tool smoke` (matrix `ue`: plugin `['5.5', '5.6', '5.7', '5.8']` like `release.yml`, smoke
+`connection + tool smoke` (matrix `ue`: plugin `['5.5', '5.6', '5.7', '5.8', '5.9']` like `release.yml`, smoke
 `['5.8']`; `UE_ROOT` resolved per runner by the `.github/actions/ue-env` action). UE jobs run on self-hosted
 runners that carry the engine's label (e.g. `unreal-5-8`): PR `plugin` and `connection-smoke` on any OS
 (Windows, macOS, Linux; the smoke host project is `tests/smoke-host`), release `plugin` / extension `test`
 on a fixed Windows + macOS matrix, release `build-plugin-zip` and `build-prebuilt-plugins` (one prebuilt Win64 plugin per engine, [RELEASING](docs/RELEASING.md#prebuilt-win64-plugins)) on Windows only. They are serialized by the machine-wide lock
 `scripts/ue_machine_lock.py` ([RELEASING](docs/RELEASING.md#machine-wide-ue-lock)), and are
 gated on `vars.UNREAL_RUNNER_READY` / `vars.UNREAL_SMOKE_READY == 'true'` and same-repo PRs — otherwise
-SKIPPED, never red. `release.yml` is `workflow_dispatch`-only (`dry_run` input; validates UE 5.5–5.8) and
+SKIPPED, never red. `release.yml` is `workflow_dispatch`-only (`dry_run` input; validates UE 5.5–5.9; 5.9 on Windows only) and
 publishes nothing on merge. A PR changing only `docs/**` and the root `AGENTS.md` skips all four legs and stays
 green through the `docs-only gate` job (the list, and what it leaves out on purpose: `.github/scripts/docs-only.mjs`);
 a dispatch or a `train/` label always runs in full. Keep this file and `docs/RELEASING.md` in sync with the workflows.

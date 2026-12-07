@@ -153,7 +153,7 @@ the self-hosted Windows runner, not a per-PR gate**:
 
 - **Per-PR CI** runs the deterministic gates only: the bridge xUnit suite (incl. the
   env-fallback test), the cli suite, and — when `UNREAL_RUNNER_READY=true` — the self-hosted
-  `plugin BuildPlugin + Automation` jobs (UE 5.5–5.8), which run the runtime Automation specs
+  `plugin BuildPlugin + Automation` jobs (UE 5.5–5.9), which run the runtime Automation specs
   (security gates, resolver swap, connect/disconnect/orphan-safety, manifest separation,
   sidecar resolver). These need no running server and no packaged game.
 - **The live packaged / PIE round-trips in this runbook are operator / nightly steps.** They

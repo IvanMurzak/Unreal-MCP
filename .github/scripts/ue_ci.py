@@ -40,7 +40,7 @@ STAGED_BRIDGE = PLUGIN / "Source/ThirdParty/UnrealMcpBridge"
 BRIDGE_SUMS = "SHA256SUMS"
 # The supported engines: the release validates them (release.yml), the Fab listing offers one project file per engine,
 # and the release ships one prebuilt Win64 plugin per engine (prebuilt-zip; its matrix reads `engines`).
-ENGINES = ("5.5", "5.6", "5.7", "5.8")
+ENGINES = ("5.5", "5.6", "5.7", "5.8", "5.9")
 # The RID of the platform a prebuilt plugin is for (prebuilt-zip): the one bridge payload it keeps.
 PREBUILT_RIDS = {"Win64": "win-x64"}
 # Fab asset only: its presence compiles UNREAL_MCP_FAB_DISTRIBUTION=1 (UnrealMcpRuntime.Build.cs): no download, no auto-start.

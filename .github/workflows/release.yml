@@ -274,7 +274,7 @@ jobs:
     name: plugin BuildPlugin + Automation (UE ${{ matrix.ue }}, ${{ matrix.os }})
     needs: [check-version]
     if: vars.UNREAL_RUNNER_READY == 'true'
-    # Matrix covers the supported UE 5.5/5.6/5.7/5.8 set; the single self-hosted
+    # Matrix covers the supported UE 5.5/5.6/5.7/5.8/5.9 set; the single self-hosted
     # pool runs the legs (each on a machine carrying that engine's `unreal-5-x` label).
     # fail-fast:false so one engine's failure never cancels the others. Downstream
     # artifact / publish jobs that `needs: [plugin]` wait for ALL legs — so a
@@ -304,6 +304,7 @@ jobs:
           - { os: macos, ue: '5.8' }
           - { os: windows, ue: '5.7' }
           - { os: windows, ue: '5.8' }
+          - { os: windows, ue: '5.9' }  # no macOS runner carries UE 5.9 yet
     steps:
       - name: Checkout repository
         uses: actions/checkout@v5

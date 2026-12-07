@@ -3,7 +3,7 @@
 // When a zenserver of another data dir already listens there, the editor shuts it down; when it may not (another
 // Windows session or account: "Failed to terminate zenserver process with pid ..."), ZenLocal stays down and the editor
 // waits on a "failed to auto launch" message box or dies with "no writable nodes" — before the plugin loads, so the
-// only trace is the editor log. Read from that log (wording of the engine's ZenServerInterface.cpp, UE 5.5 to 5.8),
+// only trace is the editor log. Read from that log (wording of the engine's ZenServerInterface.cpp, UE 5.5 to 5.9),
 // plus who holds the port. Library-safe: never prints, never throws.
 
 import { execFileSync } from 'child_process';

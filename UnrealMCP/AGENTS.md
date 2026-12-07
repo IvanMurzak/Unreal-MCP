@@ -1,4 +1,4 @@
-# UnrealMCP/ — the UE plugin (5.5+ floor; CI on 5.8)
+# UnrealMCP/ — the UE plugin (5.5+ floor; CI on 5.5–5.9)
 
 Packaging ships only `Source/`, `Config/`, `Resources/`, `*.uplugin` and `Config/FilterPlugin.ini` entries,
 so this file stays out of the package; keep agent notes out of `Source/`.
