@@ -145,7 +145,7 @@ defaults of its type on the next tick, its spline kept.
 
 ## Breaking changes
 
-- **`PaintWhere` now works as Mesh Terrain's `PaintWhere`** (next release after 0.3.0). It moves the layer's weight to
+- **`PaintWhere` now works as Mesh Terrain's `PaintWhere`** (0.4.0). It moves the layer's weight to
   `Strength` where the rule matches, so a lower `Strength` lowers a weight and `Strength` 0 erases the layer (the other
   layers get the weight back); before, it only raised a weight and refused 0. It refuses swapped `Within` corners
   (`MinX < MaxX`, `MinY < MaxY`) instead of sorting them, its height bounds default to `-1e7` .. `1e7` cm (were `-1e9` ..
