@@ -6,7 +6,7 @@ An optional editor plugin in the [Unreal MCP monorepository](../../README.md), w
 
 ## Requirements
 
-- Unreal Engine 5.7 or later (the shared extension suite verifies UE 5.7 and 5.8).
+- Unreal Engine 5.7 or later (the shared extension suite verifies UE 5.7 and 5.8 on Windows and macOS, and UE 5.9 on Windows).
 - Unreal MCP 0.34.0 or later (the RQL runtime, operations, call warnings and Play In Editor play testing this extension uses), installed in the same project.
 - Engine plugins: `ControlRig`. The installer enables these dependencies. Full Body IK units (`PBIK`) are in the engine's
   experimental `FullBodyIK` plugin, which a project enables itself; `controlRigUnits` lists only the units of enabled plugins.
