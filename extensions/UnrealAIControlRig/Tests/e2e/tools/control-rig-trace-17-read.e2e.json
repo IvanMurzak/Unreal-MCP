@@ -5,6 +5,6 @@
     "query": "controlRig | call RigValues(\"CR_RigTrace\")"
   },
   "assert": {
-    "pattern": "5000, 0, 100.*Hit:True.*HitZ:\\W*-100"
+    "pattern": "5000, 0, 100.*Hit:\\W*True.*HitZ:\\W*-100"
   }
 }
