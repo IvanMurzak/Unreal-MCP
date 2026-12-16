@@ -47,13 +47,15 @@ def sync_template(template: Path, dest: Path) -> None:
                 target.write_bytes(data)
 
 
-def smoke_host() -> Path:
-    """Sync tests/smoke-host and this checkout's UnrealMCP plugin source into the smoke host; return the .uproject.
+def smoke_host(engine: Path) -> Path:
+    """Sync tests/smoke-host and this checkout's UnrealMCP plugin source into @engine's smoke host; return the .uproject.
 
     The host lives beside the suite's build caches and keeps its own Binaries / Intermediate (and the
-    plugin's), so the host editor build that follows recompiles only what changed.
+    plugin's), so the host editor build that follows recompiles only what changed. Like those caches it
+    is keyed by the engine install: an Intermediate built by another install of the same UE version
+    mixes both installs' headers and the build fails (C2011).
     """
-    dest = default_output() / "smoke-host" / "UnrealTestProject"
+    dest = default_output() / "smoke-host" / engine_key(engine) / "UnrealTestProject"
     sync_template(ROOT / "tests/smoke-host", dest)
     copy_plugin(ROOT / "UnrealMCP", dest / "Plugins" / "UnrealMCP")
     return dest / "UnrealTestProject.uproject"
@@ -132,11 +134,16 @@ def for_engine(engine: tuple[int, int], requested: list[str] | None) -> list[str
     return [n for n in selected if n not in skipped]
 
 
+def engine_key(engine: Path) -> str:
+    """The build-cache directory name of one engine install: its version plus a hash of its path."""
+    major, minor = engine_version(engine)
+    return f"UE-{major}.{minor}-" + hashlib.sha256(str(engine).encode()).hexdigest()[:8]
+
+
 def prepare(engine: Path, profile: str, selected: list[str], output: Path, *, strict: bool = False,
             core_tests: bool = False) -> Path:
     major, minor = engine_version(engine)
-    engine_key = f"UE-{major}.{minor}-" + hashlib.sha256(str(engine).encode()).hexdigest()[:8]
-    base = output / engine_key / profile
+    base = output / engine_key(engine) / profile
     base.mkdir(parents=True, exist_ok=True)
     marker = base / ".unreal-mcp-suite"
     identity = str(ROOT)

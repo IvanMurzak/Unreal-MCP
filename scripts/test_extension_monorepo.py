@@ -11,6 +11,13 @@ import extension_release as release
 import extension_suite as suite
 
 
+def engine_install(root: Path) -> Path:
+    """A fake UE 5.8 install: only the Build.version that extension_suite.engine_version reads."""
+    (root / 'Engine/Build').mkdir(parents=True)
+    (root / 'Engine/Build/Build.version').write_text(json.dumps({'MajorVersion': 5, 'MinorVersion': 8}))
+    return root
+
+
 class MonorepoTests(unittest.TestCase):
     def test_bad_uploaded_archive_never_promotes_index_and_draft_retry_recovers(self):
         class FakeGitHub:
@@ -93,9 +100,10 @@ class MonorepoTests(unittest.TestCase):
     def test_smoke_host_syncs_the_template_and_leaves_unchanged_files_alone(self):
         with tempfile.TemporaryDirectory() as temporary:
             out = Path(temporary)
+            engine = engine_install(out / 'UE_5.8')
             with patch.object(suite, 'default_output', return_value=out):
-                project = suite.smoke_host()
-                self.assertEqual(project, out / 'smoke-host/UnrealTestProject/UnrealTestProject.uproject')
+                project = suite.smoke_host(engine)
+                self.assertEqual(project, out / 'smoke-host' / suite.engine_key(engine) / 'UnrealTestProject/UnrealTestProject.uproject')
                 template = suite.ROOT / 'tests/smoke-host'
                 expected = {f.relative_to(template) for f in template.rglob('*') if f.is_file()}
                 host_files = {f.relative_to(project.parent) for f in project.parent.rglob('*') if f.is_file()}
@@ -105,9 +113,18 @@ class MonorepoTests(unittest.TestCase):
                 target = project.parent / 'Source/UnrealTestProjectEditor.Target.cs'
                 stamp = target.stat().st_mtime_ns
                 (project.parent / 'Config/DefaultGame.ini').write_text('drift')
-                suite.smoke_host()
+                suite.smoke_host(engine)
                 self.assertEqual(target.stat().st_mtime_ns, stamp, 'an unchanged Target.cs must not be rewritten')
                 self.assertEqual((project.parent / 'Config/DefaultGame.ini').read_bytes(), (template / 'Config/DefaultGame.ini').read_bytes())
+
+    def test_smoke_host_is_per_engine_install(self):
+        """Two installs of one UE version never share a smoke host's Intermediate (mixed headers, C2011)."""
+        with tempfile.TemporaryDirectory() as temporary:
+            out = Path(temporary)
+            first, second = engine_install(out / 'C/UE_5.8'), engine_install(out / 'D/UE_5.8')
+            with patch.object(suite, 'default_output', return_value=out):
+                self.assertNotEqual(suite.smoke_host(first).parent, suite.smoke_host(second).parent)
+                self.assertEqual(suite.smoke_host(first), suite.smoke_host(first))
 
     def test_local_ue_lock_excludes_a_second_holder_and_releases(self):
         with tempfile.TemporaryDirectory() as temporary:
