@@ -432,20 +432,22 @@ void FUnrealAIPCGSpec::Define()
 			const bool bConnected = Run(TEXT("Connect"), { Lit(G), Lit(TEXT("Difference")), Lit(TEXT("SelfPruning")) }, &Result);
 			TestTrue(*FString::Printf(TEXT("difference -> pruning (%s)"), *Json(Result)), bConnected);
 			TestTrue(TEXT("names the edge"), Json(Result).Contains(TEXT("Difference.Out -> SelfPruning.In")));
-			// Linked directly, or through the conversion node the result names ("... (through ToPoint, which PCG needs ...").
+			// Through the conversion node the result names: "... (through ToPoint, which PCG needs between Spatial and Point data)".
 			const UPCGNode* Pruning = UnrealAIPCG::FindNode(*Graph, TEXT("SelfPruning"));
 			const UPCGPin* In = Pruning ? Pruning->GetInputPin(TEXT("In")) : nullptr;
-			if (!TestNotNull(TEXT("the pruning input"), In) || !TestEqual(TEXT("one feed"), In->EdgeCount(), 1))
-				return;
-			const UPCGNode* Feeder = In->Edges[0]->InputPin->Node;
-			if (Feeder->GetName() != TEXT("Difference"))
+			const UPCGNode* Feeder = In && In->EdgeCount() == 1 ? In->Edges[0]->InputPin->Node.Get() : nullptr;
+			if (TestNotNull(TEXT("one node feeds the pruning input"), Feeder) && TestNotEqual(TEXT("through a conversion"), Feeder->GetName(), FString(TEXT("Difference"))))
 			{
 				TestTrue(TEXT("the result names the conversion node"), Json(Result).Contains(TEXT("through ") + Feeder->GetName()));
 				TestTrue(TEXT("Difference feeds the conversion"), HasEdge(*Graph, TEXT("Difference.Out -> ") + UnrealAIPCG::PinPath(*Feeder->GetInputPins()[0])));
 				// pcg | call Connect("@G@", "Difference", "SelfPruning")      again: no second conversion node
 				TestTrue(TEXT("connecting again"), Run(TEXT("Connect"), { Lit(G), Lit(TEXT("Difference")), Lit(TEXT("SelfPruning")) }, &Result));
 				TestTrue(TEXT("is already connected"), Json(Result).Contains(TEXT("already connected through ") + Feeder->GetName()));
-				TestEqual(TEXT("still four nodes"), Graph->GetNodes().Num(), 4);
+				TestEqual(TEXT("four nodes"), Graph->GetNodes().Num(), 4);
+				// pcg | call Disconnect("@G@", "Difference", "SelfPruning")      the conversion node goes with the connection
+				TestTrue(TEXT("disconnected"), Run(TEXT("Disconnect"), { Lit(G), Lit(TEXT("Difference")), Lit(TEXT("SelfPruning")) }));
+				TestEqual(TEXT("three nodes"), Graph->GetNodes().Num(), 3);
+				TestFalse(TEXT("nothing feeds the pruning input"), In->IsConnected());
 			}
 			TestTrue(TEXT("test asset deleted"), DeleteAsset(G));
 		});

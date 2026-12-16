@@ -89,7 +89,7 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Unreal AI|PCG", meta = (BlueprintInternalUseOnly = "true"))
 	FString Connect(UPCGGraph* Graph, const FString& From, const FString& To, const FString& FromPin = TEXT(""), const FString& ToPin = TEXT(""));
 
-	/** remove the connections from node From to node To (only FromPin / ToPin when given); returns how many were removed */
+	/** remove the connections from node From to node To (only FromPin / ToPin when given; a conversion node Connect put between them goes too); returns how many were removed */
 	UFUNCTION(BlueprintCallable, Category = "Unreal AI|PCG", meta = (BlueprintInternalUseOnly = "true"))
 	int32 Disconnect(UPCGGraph* Graph, const FString& From, const FString& To, const FString& FromPin = TEXT(""), const FString& ToPin = TEXT(""));
 

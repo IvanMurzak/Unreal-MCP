@@ -297,18 +297,6 @@ namespace UnrealAIPCGRqlApiLocal
 		return Algo::AnyOf(Upstream.Edges, [&Downstream](const UPCGEdge* Edge) { return Edge && Edge->OutputPin == &Downstream; });
 	}
 
-	/** The node between @p Output and @p Input: one that @p Output feeds and that feeds @p Input (a conversion Connect added); else null. */
-	const UPCGNode* NodeBetween(const UPCGPin& Output, const UPCGPin& Input)
-	{
-		for (const UPCGEdge* Edge : Input.Edges)
-		{
-			const UPCGNode* Node = Edge && Edge->InputPin ? Edge->InputPin->Node.Get() : nullptr;
-			if (Node && Algo::AnyOf(Node->GetInputPins(), [&Output](const UPCGPin* Pin) { return Pin && Feeds(Output, *Pin); }))
-				return Node;
-		}
-		return nullptr;
-	}
-
 	/** "A.Out gives Spatial data, B.In takes Point<Detail>; <Advice>" for pins Connect cannot link. */
 	FString TypeMismatch(const UPCGPin& Output, const UPCGPin& Input, const FString& Detail, const TCHAR* Advice)
 	{
@@ -316,73 +304,111 @@ namespace UnrealAIPCGRqlApiLocal
 			*PinPath(Output), *PinType(Output), *PinPath(Input), *PinType(Input), *Detail, Advice);
 	}
 
+	/** How PCG links two pins whose types meet only through a node: the type info that adds it, or the one node class that does. */
+	struct FConversion
+	{
+		const FPCGDataTypeInfo* Info = nullptr;
+		bool bUpstreamInfo = false; // Info converts To its type (the upstream type), else From the upstream type
+		TSubclassOf<UPCGSettings> Class;
+
+		bool IsSet() const { return Info || Class; }
+	};
+
 	/**
-	 * The nodes PCG needs between @p Output and @p Input when their types meet only through one (@p Need: RequireFilter
-	 * or RequireConversion), added and wired as the graph editor does when such a wire is dropped: a Filter Data By Type
-	 * node, or the conversion the data types name (To Point for spatial data into a point pin). Connect adds them on every
-	 * engine, so a graph comes out the same everywhere; UE 5.9's UPCGGraph::AddEdge also refuses the direct edge
+	 * The conversion @p Compatibility asks for between @p Output and @p Input (RequireFilter or RequireConversion), as
+	 * the graph editor finds it when such a wire is dropped: a Filter Data By Type node, or the conversion the data types
+	 * name (To Point for spatial data into a point pin). Unset when there is none: a composition (a pin taking several
+	 * types) has no single type info to ask, since GetId() is only for single types.
+	 */
+	FConversion FindConversion(const UPCGPin& Output, const UPCGPin& Input, EPCGDataTypeCompatibilityResult Compatibility)
+	{
+		FConversion Out;
+		if (Compatibility == EPCGDataTypeCompatibilityResult::RequireFilter)
+			Out.Class = UPCGFilterByTypeSettings::StaticClass();
+		const FPCGDataTypeIdentifier From = Output.GetCurrentTypesID();
+		const FPCGDataTypeIdentifier To = Input.GetCurrentTypesID();
+		if (Compatibility != EPCGDataTypeCompatibilityResult::RequireConversion || From.IsComposition() || To.IsComposition())
+			return Out;
+		const FPCGDataTypeRegistry& Registry = FPCGModule::GetConstDataTypeRegistry();
+		if (const FPCGDataTypeInfo* FromInfo = Registry.GetTypeInfo(From.GetId()); FromInfo && FromInfo->SupportsConversionTo(From, To, &Out.Class))
+		{
+			Out.Info = FromInfo;
+			Out.bUpstreamInfo = true;
+		}
+		else if (const FPCGDataTypeInfo* ToInfo = Registry.GetTypeInfo(To.GetId()); ToInfo && ToInfo->SupportsConversionFrom(From, To, &Out.Class))
+			Out.Info = ToInfo;
+		return Out;
+	}
+
+	/** The conversion node between @p Output and @p Input: a @p Class node that @p Output feeds and that feeds @p Input (one Connect added); else null. */
+	UPCGNode* ConverterBetween(const UPCGPin& Output, const UPCGPin& Input, const TSubclassOf<UPCGSettings>& Class)
+	{
+		for (const UPCGEdge* Edge : Input.Edges)
+		{
+			UPCGNode* Node = Class && Edge && Edge->InputPin ? Edge->InputPin->Node.Get() : nullptr;
+			const UPCGSettings* Settings = Node ? Node->GetSettings() : nullptr;
+			if (Settings && Settings->IsA(Class) && Algo::AnyOf(Node->GetInputPins(), [&Output](const UPCGPin* Pin) { return Pin && Feeds(Output, *Pin); }))
+				return Node;
+		}
+		return nullptr;
+	}
+
+	/**
+	 * Add and wire the nodes of @p Conversion between @p Output and @p Input. Connect adds them on every engine, so a
+	 * graph comes out the same everywhere; UE 5.9's UPCGGraph::AddEdge also refuses the direct edge
 	 * (EPCGGraphConnectionResult::RequiresFilter / RequiresConversion), where earlier engines linked such pins as they
 	 * were. Empty after Fail(), with nothing left added.
 	 */
-	TArray<UPCGNode*> AddConverter(UPCGGraph& Graph, UPCGPin& Output, UPCGPin& Input, EPCGDataTypeCompatibilityResult Need)
+	TArray<UPCGNode*> AddConverter(UPCGGraph& Graph, UPCGPin& Output, UPCGPin& Input, const FConversion& Conversion)
 	{
 		const FPCGDataTypeIdentifier From = Output.GetCurrentTypesID();
 		const FPCGDataTypeIdentifier To = Input.GetCurrentTypesID();
-		TSubclassOf<UPCGSettings> Class;
+		// A type may add (and wire) its own conversion nodes; otherwise it names the one node class that converts.
 		TArray<UPCGNode*> Added;
-		if (Need == EPCGDataTypeCompatibilityResult::RequireFilter)
-			Class = UPCGFilterByTypeSettings::StaticClass();
-		// A composition (a pin taking several types) has no single type info to ask: GetId() is only for single types.
-		else if (!From.IsComposition() && !To.IsComposition())
+		if (Conversion.Info)
 		{
-			const FPCGDataTypeRegistry& Registry = FPCGModule::GetConstDataTypeRegistry();
-			// A type may add (and wire) its own conversion nodes; otherwise it names the one node class that converts.
-			if (const FPCGDataTypeInfo* FromInfo = Registry.GetTypeInfo(From.GetId()); FromInfo && FromInfo->SupportsConversionTo(From, To, &Class))
-				Added = FromInfo->AddConversionNodesTo(From, To, &Graph, &Output, &Input).Get({});
-			else if (const FPCGDataTypeInfo* ToInfo = Registry.GetTypeInfo(To.GetId()); ToInfo && ToInfo->SupportsConversionFrom(From, To, &Class))
-				Added = ToInfo->AddConversionNodesFrom(From, To, &Graph, &Output, &Input).Get({});
+			Added = (Conversion.bUpstreamInfo ? Conversion.Info->AddConversionNodesTo(From, To, &Graph, &Output, &Input)
+				: Conversion.Info->AddConversionNodesFrom(From, To, &Graph, &Output, &Input)).Get({});
+			Added.Remove(nullptr);
 		}
-		if (Added.IsEmpty())
+		if (Added.IsEmpty() && Conversion.Class)
 		{
-			if (!Class)
-				return UnrealMcpRql::Failed<TArray<UPCGNode*>>(TypeMismatch(Output, Input, TEXT(", and PCG names no node that converts it"), TEXT("put one between")));
 			UPCGSettings* Settings = nullptr;
-			UPCGNode* Node = Graph.AddNodeOfType(Class, Settings);
-			if (!Node || !Settings)
-				return UnrealMcpRql::Failed<TArray<UPCGNode*>>(FString::Printf(TEXT("could not add the %s node PCG needs between %s and %s"),
-					*UnrealAIPCGCatalog::TypeName(Class), *PinPath(Output), *PinPath(Input)));
-			Added.Add(Node);
-			if (UPCGFilterByTypeSettings* Filter = Cast<UPCGFilterByTypeSettings>(Settings))
+			if (UPCGNode* Node = Graph.AddNodeOfType(Conversion.Class, Settings))
 			{
-				Filter->TargetType = To;
-				Node->UpdateAfterSettingsChangeDuringCreation();
-			}
-			NameAfterType(Graph, *Node);
-			int32 FromX = 0, FromY = 0, ToX = 0, ToY = 0;
-			Output.Node->GetNodePosition(FromX, FromY);
-			Input.Node->GetNodePosition(ToX, ToY);
-			Node->SetNodePosition((FromX + ToX) / 2, (FromY + ToY) / 2 + 150);
-			const UPCGPin* NodeInput = FindPin(*Node, FString(), false);
-			const UPCGPin* NodeOutput = NodeInput ? FindPin(*Node, FString(), true) : nullptr;
-			if (NodeOutput)
-			{
-				Graph.AddEdge(Output.Node, Output.Properties.Label, Node, NodeInput->Properties.Label);
-				Graph.AddEdge(Node, NodeOutput->Properties.Label, Input.Node, Input.Properties.Label);
+				Added.Add(Node);
+				if (UPCGFilterByTypeSettings* Filter = Cast<UPCGFilterByTypeSettings>(Settings))
+				{
+					Filter->TargetType = To;
+					Node->UpdateAfterSettingsChangeDuringCreation();
+				}
+				int32 FromX = 0, FromY = 0, ToX = 0, ToY = 0;
+				Output.Node->GetNodePosition(FromX, FromY);
+				Input.Node->GetNodePosition(ToX, ToY);
+				Node->SetNodePosition((FromX + ToX) / 2, (FromY + ToY) / 2 + 150);
+				// Its data pins come first (override pins follow): To Point and Filter Data By Type take In, give Out / InsideFilter.
+				const UPCGPin* NodeInput = Node->GetInputPins().Num() ? Node->GetInputPins()[0].Get() : nullptr;
+				const UPCGPin* NodeOutput = Node->GetOutputPins().Num() ? Node->GetOutputPins()[0].Get() : nullptr;
+				if (Settings && NodeInput && NodeOutput)
+				{
+					Graph.AddEdge(Output.Node, Output.Properties.Label, Node, NodeInput->Properties.Label);
+					Graph.AddEdge(Node, NodeOutput->Properties.Label, Input.Node, Input.Properties.Label);
+				}
 			}
 		}
 		// Wired when Output feeds one of them and one of them feeds Input (a type's own conversion may chain several).
-		const auto Linked = [&Added](const auto& Test) { return Algo::AnyOf(Added, [&Test](const UPCGNode* Node) { return Node && Test(*Node); }); };
+		const auto Linked = [&Added](const auto& Test) { return Algo::AnyOf(Added, [&Test](const UPCGNode* Node) { return Test(*Node); }); };
 		if (Linked([&Output](const UPCGNode& Node) { return Algo::AnyOf(Node.GetInputPins(), [&Output](const UPCGPin* Pin) { return Pin && Feeds(Output, *Pin); }); })
 			&& Linked([&Input](const UPCGNode& Node) { return Algo::AnyOf(Node.GetOutputPins(), [&Input](const UPCGPin* Pin) { return Pin && Feeds(*Pin, Input); }); }))
-			return Added;
-		TArray<FString> Names;
-		for (const UPCGNode* Node : Added)
 		{
-			if (Node)
-				Names.Add(Node->GetName());
+			// Named as AddNode names nodes ("ToPoint", not the engine's "ToPoint_0"), so the agent can address them.
+			for (UPCGNode* Node : Added)
+				NameAfterType(Graph, *Node);
+			return Added;
 		}
+		const FString What = Conversion.Class ? UnrealAIPCGCatalog::TypeName(Conversion.Class) : FString(TEXT("the conversion nodes"));
 		Graph.RemoveNodes(Added);
-		return UnrealMcpRql::Failed<TArray<UPCGNode*>>(FString::Printf(TEXT("PCG refused %s -> %s through %s"), *PinPath(Output), *PinPath(Input), *FString::Join(Names, TEXT(", "))));
+		return UnrealMcpRql::Failed<TArray<UPCGNode*>>(FString::Printf(TEXT("PCG refused %s -> %s through %s"), *PinPath(Output), *PinPath(Input), *What));
 	}
 }
 
@@ -477,13 +503,15 @@ FString UUnrealAIPCGRqlApi::Connect(UPCGGraph* Graph, const FString& From, const
 	if (!PCGDataTypeCompatibilityResult::IsValid(Compatibility))
 		return UnrealMcpRql::Failed<FString>(TypeMismatch(*Output, *Input, Why.IsEmpty() ? FString() : TEXT(": ") + Why.ToString(), TEXT("put a node between that converts it")));
 	const FString Replaced = Input->IsConnected() && !Input->AllowsMultipleConnections() ? TEXT(" (replaced the pin's previous connection: it takes one)") : TEXT("");
-	if (Compatibility == EPCGDataTypeCompatibilityResult::RequireFilter || Compatibility == EPCGDataTypeCompatibilityResult::RequireConversion)
+	const bool bNeedsNode = Compatibility == EPCGDataTypeCompatibilityResult::RequireFilter || Compatibility == EPCGDataTypeCompatibilityResult::RequireConversion;
+	const FConversion Conversion = bNeedsNode ? FindConversion(*Output, *Input, Compatibility) : FConversion();
+	if (Conversion.IsSet())
 	{
-		if (const UPCGNode* Between = NodeBetween(*Output, *Input))
+		if (const UPCGNode* Between = ConverterBetween(*Output, *Input, Conversion.Class))
 			return FString::Printf(TEXT("%s (already connected through %s)"), *Edge, *Between->GetName());
 		const FString Types = PinType(*Output) + TEXT(" and ") + PinType(*Input);
 		Graph->Modify();
-		const TArray<UPCGNode*> Added = AddConverter(*Graph, *Output, *Input, Compatibility);
+		const TArray<UPCGNode*> Added = AddConverter(*Graph, *Output, *Input, Conversion);
 		if (Added.IsEmpty())
 			return FString();
 		TArray<FString> Names;
@@ -492,6 +520,11 @@ FString UUnrealAIPCGRqlApi::Connect(UPCGGraph* Graph, const FString& From, const
 		Changed(*Graph);
 		return FString::Printf(TEXT("%s (through %s, which PCG needs between %s data)%s"), *Edge, *FString::Join(Names, TEXT(", ")), *Types, *Replaced);
 	}
+#if UE_VERSION_NEWER_THAN_OR_EQUAL(5, 9, 0)
+	// 5.9 refuses the direct edge such pins would need; earlier engines link it as it is (below).
+	if (bNeedsNode)
+		return UnrealMcpRql::Failed<FString>(TypeMismatch(*Output, *Input, TEXT(", and PCG names no node that converts it"), TEXT("put one between")));
+#endif
 	Graph->Modify();
 #if UE_VERSION_NEWER_THAN_OR_EQUAL(5, 9, 0)
 	FText Refusal;
@@ -529,14 +562,30 @@ int32 UUnrealAIPCGRqlApi::Disconnect(UPCGGraph* Graph, const FString& From, cons
 				Edges.Add({ Output->Properties.Label, Input->Properties.Label });
 		}
 	}
-	if (Edges.Num() == 0)
+	// A connection Connect made through a conversion node goes with that node.
+	TArray<UPCGNode*> Converters;
+	for (const UPCGPin* Output : Edges.Num() ? TArray<TObjectPtr<UPCGPin>>() : FromNode->GetOutputPins())
+	{
+		if (!Output || (OnlyOutput && Output != OnlyOutput))
+			continue;
+		for (const UPCGPin* Input : ToNode->GetInputPins())
+		{
+			if (Input && (!OnlyInput || Input == OnlyInput))
+			{
+				if (UPCGNode* Converter = ConverterBetween(*Output, *Input, FindConversion(*Output, *Input, Output->GetCompatibilityWithOtherPin(Input)).Class))
+					Converters.AddUnique(Converter);
+			}
+		}
+	}
+	if (Edges.Num() == 0 && Converters.Num() == 0)
 		return UnrealMcpRql::Failed<int32>(FString::Printf(TEXT("%s does not feed %s%s (the graph's Edges member lists the connections)"), *From, *To,
 			OnlyOutput || OnlyInput ? TEXT(" through those pins") : TEXT("")));
 	Graph->Modify();
 	for (const TPair<FName, FName>& Edge : Edges)
 		Graph->RemoveEdge(FromNode, Edge.Key, ToNode, Edge.Value);
+	Graph->RemoveNodes(Converters);
 	Changed(*Graph);
-	return Edges.Num();
+	return Edges.Num() + Converters.Num();
 }
 
 FString UUnrealAIPCGRqlApi::SetNodeSetting(UPCGGraph* Graph, const FString& Node, const FString& Setting, const FString& Value)
