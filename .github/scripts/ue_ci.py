@@ -308,7 +308,7 @@ def smoke_host(_args) -> None:
     its Binaries / Intermediate / DerivedDataCache stay warm and the host build below is incremental.
     """
     from extension_suite import smoke_host as sync
-    uproject = sync()
+    uproject = sync(Path(env("UE_ROOT")))
     add_job_env("HOST_UPROJECT", str(uproject))
     add_job_env("SMOKE_LOGS", str(uproject.parent / "Saved/Logs"))
 
