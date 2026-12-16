@@ -465,8 +465,8 @@ CONTROL_RIG = {
         text_result('1 result\n$ref|method|result\nEditor@1|AdvancePlay(...)|{Playing:true,FramesAdvanced:30}'),
         text_result('1 result\n$ref|method|result\nEditor@1|AdvancePlay(...)|{Playing:true,FramesAdvanced:0}')),
     'control-rig-trace-17-read.e2e.json': (
-        text_result('1 result\n$ref|method|result\nControlRigOperations#1|RigValues(string Rig)|[{Rig:CR_RigTrace,RigOrigin:"(5000, 0, 100)",Executions:30,Variables:{Hit:True,HitZ:"-100.000000"},Notes:[]}]'),
-        text_result('1 result\n$ref|method|result\nControlRigOperations#1|RigValues(string Rig)|[{Rig:CR_RigTrace,RigOrigin:"(5000, 0, 100)",Executions:30,Variables:{Hit:False,HitZ:"0.000000"},Notes:[]}]')),
+        text_result('1 result\n$ref|method|result\nControlRigOperations#1|RigValues(string Rig)|[{Rig:CR_RigTrace,RigOrigin:"(5000, 0, 100)",Executions:30,Variables:{Hit:"True",HitZ:"-100.000000"},Notes:[]}]'),
+        text_result('1 result\n$ref|method|result\nControlRigOperations#1|RigValues(string Rig)|[{Rig:CR_RigTrace,RigOrigin:"(5000, 0, 100)",Executions:30,Variables:{Hit:"False",HitZ:"0.000000"},Notes:[]}]')),
     'control-rig-trace-18-stop.e2e.json': (
         text_result('1 result\n$ref|method|result\nEditor@1|StopPlay()|null'), NO_COUNT),
     'control-rig-trace-19-cleanup-actors.e2e.json': (
