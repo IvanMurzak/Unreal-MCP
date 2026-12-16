@@ -25,8 +25,8 @@
 #include "MeshSelectors/PCGMeshSelectorWeighted.h"
 #include "PCGComponent.h"
 #include "PCGGraph.h"
-#include "PCGNode.h"
 #include "PCGEdge.h"
+#include "PCGNode.h"
 #include "PCGPin.h"
 #include "PCGVolume.h"
 
@@ -432,18 +432,20 @@ void FUnrealAIPCGSpec::Define()
 			const bool bConnected = Run(TEXT("Connect"), { Lit(G), Lit(TEXT("Difference")), Lit(TEXT("SelfPruning")) }, &Result);
 			TestTrue(*FString::Printf(TEXT("difference -> pruning (%s)"), *Json(Result)), bConnected);
 			TestTrue(TEXT("names the edge"), Json(Result).Contains(TEXT("Difference.Out -> SelfPruning.In")));
+			// Linked directly, or through the conversion node the result names ("... (through ToPoint, which PCG needs ...").
 			const UPCGNode* Pruning = UnrealAIPCG::FindNode(*Graph, TEXT("SelfPruning"));
 			const UPCGPin* In = Pruning ? Pruning->GetInputPin(TEXT("In")) : nullptr;
 			if (!TestNotNull(TEXT("the pruning input"), In) || !TestEqual(TEXT("one feed"), In->EdgeCount(), 1))
 				return;
-			// Fed directly, or by the conversion node that Difference feeds (the result names it: "through ToPoint, ...").
 			const UPCGNode* Feeder = In->Edges[0]->InputPin->Node;
-			const UPCGNode* Difference = UnrealAIPCG::FindNode(*Graph, TEXT("Difference"));
-			if (Feeder != Difference)
+			if (Feeder->GetName() != TEXT("Difference"))
 			{
 				TestTrue(TEXT("the result names the conversion node"), Json(Result).Contains(TEXT("through ") + Feeder->GetName()));
-				const UPCGPin* FeederIn = Feeder->GetInputPins().Num() ? Feeder->GetInputPins()[0].Get() : nullptr;
-				TestTrue(TEXT("Difference feeds the conversion"), FeederIn && FeederIn->EdgeCount() == 1 && FeederIn->Edges[0]->InputPin->Node == Difference);
+				TestTrue(TEXT("Difference feeds the conversion"), HasEdge(*Graph, TEXT("Difference.Out -> ") + UnrealAIPCG::PinPath(*Feeder->GetInputPins()[0])));
+				// pcg | call Connect("@G@", "Difference", "SelfPruning")      again: no second conversion node
+				TestTrue(TEXT("connecting again"), Run(TEXT("Connect"), { Lit(G), Lit(TEXT("Difference")), Lit(TEXT("SelfPruning")) }, &Result));
+				TestTrue(TEXT("is already connected"), Json(Result).Contains(TEXT("already connected through ") + Feeder->GetName()));
+				TestEqual(TEXT("still four nodes"), Graph->GetNodes().Num(), 4);
 			}
 			TestTrue(TEXT("test asset deleted"), DeleteAsset(G));
 		});
