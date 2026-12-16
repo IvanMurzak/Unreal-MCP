@@ -103,8 +103,11 @@ AUTHORING = {
         pcg_rows('AddNode(PCGGraph Graph, string Type, string Name)', 'GetLandscapeData_0', 'SurfaceSampler_0')),
     'pcg-forest-06-connect.e2e.json': (
         pcg_rows(CONNECT, 'AttributeFilterRange.InsideFilter -> Difference.Source', 'BoundsModifier.Out -> Difference.Differences',
+                 'Difference.Out -> SelfPruning.In (through ToPoint, which PCG needs between Spatial and Point data)',
                  'StaticMeshSpawner.Out -> Output.Out'),
-        pcg_rows(CONNECT, 'AttributeFilterRange.InsideFilter -> Difference.Source', 'BoundsModifier.Out -> Difference.Differences')),
+        # The direct Spatial -> Point edge (UE 5.9 refuses it; Connect adds the To Point on every engine).
+        pcg_rows(CONNECT, 'AttributeFilterRange.InsideFilter -> Difference.Source', 'BoundsModifier.Out -> Difference.Differences',
+                 'Difference.Out -> SelfPruning.In', 'StaticMeshSpawner.Out -> Output.Out')),
     'pcg-forest-07-settings.e2e.json': (
         pcg_rows(SETTING, '0.75', 'Distance', '300', 'Set', '/Engine/BasicShapes/Cone: 3, /Engine/BasicShapes/Cylinder: 1'),
         pcg_rows(SETTING, '0.75', 'Distance', '300', 'Set', '/Engine/BasicShapes/Cone: 1')),
