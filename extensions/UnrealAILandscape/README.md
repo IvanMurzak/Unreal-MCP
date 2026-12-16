@@ -6,7 +6,7 @@ An optional editor plugin in the [Unreal MCP monorepository](../../README.md), w
 
 ## Requirements
 
-- Unreal Engine 5.7 or later (the shared extension suite verifies UE 5.7 and 5.8).
+- Unreal Engine 5.7 or later (the shared extension suite verifies UE 5.7 and 5.8 on Windows and macOS, and UE 5.9 on Windows).
 - Unreal MCP 0.34.0 or later (the RQL runtime and operations these extensions use), installed in the same project.
 - Engine plugins: `Water`. The installer enables these dependencies. The plugin also adds the `WaterBodyCollision` collision profile Water requires (its `Config/Engine.ini`), so a project with the extension packages without the "Collision Profile settings do not include an entry for the Water Body Collision profile" cook error.
 - A C++ toolchain for your Unreal Engine installation. Extension releases contain source files and must be compiled for your project and engine.
@@ -145,7 +145,7 @@ defaults of its type on the next tick, its spline kept.
 
 ## Breaking changes
 
-- **`PaintWhere` now works as Mesh Terrain's `PaintWhere`** (next release after 0.3.0). It moves the layer's weight to
+- **`PaintWhere` now works as Mesh Terrain's `PaintWhere`** (0.4.0). It moves the layer's weight to
   `Strength` where the rule matches, so a lower `Strength` lowers a weight and `Strength` 0 erases the layer (the other
   layers get the weight back); before, it only raised a weight and refused 0. It refuses swapped `Within` corners
   (`MinX < MaxX`, `MinY < MaxY`) instead of sorting them, its height bounds default to `-1e7` .. `1e7` cm (were `-1e9` ..

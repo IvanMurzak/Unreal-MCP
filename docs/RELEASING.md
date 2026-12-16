@@ -510,7 +510,7 @@ matrix validates UE 5.5/5.6/5.7/5.8/5.9.
 free. The release workflows are deterministic instead: `release.yml`'s `plugin` runs
 every engine on Windows plus UE 5.7/5.8 on macOS (no macOS runner has UE 5.9 yet, so 5.9 is
 Windows only, in the PR legs too), and `release_extensions.yml`'s `test`
-runs 5.7/5.8 on both, each leg pinned by its OS label (`windows`, `macos`).
+runs 5.7/5.8 on both plus 5.9 on Windows, each leg pinned by its OS label (`windows`, `macos`).
 The `.github/actions/ue-env` action (`.github/scripts/ue_env.py`) resolves
 that runner's engine (`UE_ROOT_<major>_<minor>` in the runner's environment, else the
 Epic Launcher default: `C:\Program Files\Epic Games\UE_x.y` on Windows,
