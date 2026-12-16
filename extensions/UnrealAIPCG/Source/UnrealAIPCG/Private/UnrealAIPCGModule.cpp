@@ -160,7 +160,7 @@ AddNode(G, "Bounds Modifier")      Connect(G, "SplineSampler", "BoundsModifier")
   SetNodeSetting(G, "BoundsModifier", "Mode", "Set")   "BoundsMin" "(-500, -500, -5000)", "BoundsMax" "(500, 500, 5000)": 5 m each side
 AddNode(G, "Difference")           Connect(G, "AttributeFilterRange", "Difference", "InsideFilter", "Source")
                                    Connect(G, "BoundsModifier", "Difference", "", "Differences")
-AddNode(G, "Self Pruning")         Connect(G, "Difference", "SelfPruning")                 no overlapping trees
+AddNode(G, "Self Pruning")         Connect(G, "Difference", "SelfPruning")                 no overlapping trees (adds a To Point: Spatial -> Point)
 AddNode(G, "Transform Points")     Connect(G, "SelfPruning", "TransformPoints")
   SetNodeSetting(G, "TransformPoints", "RotationMax", "(0, 360, 0)")   ("ScaleMin" "0.8", "ScaleMax" "1.3")
 AddNode(G, "Static Mesh Spawner")  Connect(G, "TransformPoints", "StaticMeshSpawner")   Connect(G, "StaticMeshSpawner", "Output")

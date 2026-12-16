@@ -85,11 +85,11 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Unreal AI|PCG", meta = (BlueprintInternalUseOnly = "true"))
 	void RemoveNode(UPCGGraph* Graph, const FString& Node);
 
-	/** connect the output pin FromPin of node From to the input pin ToPin of node To ("" = the node's main pin; "Input" / "Output" are the graph's own nodes; a setting's name reaches its override pin); returns "From.Pin -> To.Pin" */
+	/** connect the output pin FromPin of node From to the input pin ToPin of node To ("" = the node's main pin; "Input" / "Output" are the graph's own nodes; a setting's name reaches its override pin); pins whose types meet only through a conversion or filter (spatial data into a point pin) get the node PCG needs between them, as the graph editor adds it; returns "From.Pin -> To.Pin" */
 	UFUNCTION(BlueprintCallable, Category = "Unreal AI|PCG", meta = (BlueprintInternalUseOnly = "true"))
 	FString Connect(UPCGGraph* Graph, const FString& From, const FString& To, const FString& FromPin = TEXT(""), const FString& ToPin = TEXT(""));
 
-	/** remove the connections from node From to node To (only FromPin / ToPin when given); returns how many were removed */
+	/** remove the connections from node From to node To (only FromPin / ToPin when given; a conversion node Connect put between them goes too); returns how many were removed */
 	UFUNCTION(BlueprintCallable, Category = "Unreal AI|PCG", meta = (BlueprintInternalUseOnly = "true"))
 	int32 Disconnect(UPCGGraph* Graph, const FString& From, const FString& To, const FString& FromPin = TEXT(""), const FString& ToPin = TEXT(""));
 

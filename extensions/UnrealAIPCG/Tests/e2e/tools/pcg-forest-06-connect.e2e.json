@@ -5,6 +5,6 @@
     "query": "[[\"GetLandscapeData\", \"SurfaceSampler\", \"\", \"Surface\"], [\"SurfaceSampler\", \"NormalToDensity\", \"\", \"\"], [\"NormalToDensity\", \"DensityFilter\", \"\", \"\"], [\"DensityFilter\", \"AttributeFilterRange\", \"\", \"\"], [\"AttributeFilterRange\", \"Difference\", \"InsideFilter\", \"Source\"], [\"GetSplineData\", \"SplineSampler\", \"\", \"\"], [\"SplineSampler\", \"BoundsModifier\", \"\", \"\"], [\"BoundsModifier\", \"Difference\", \"\", \"Differences\"], [\"Difference\", \"SelfPruning\", \"\", \"\"], [\"SelfPruning\", \"TransformPoints\", \"\", \"\"], [\"TransformPoints\", \"StaticMeshSpawner\", \"\", \"\"], [\"StaticMeshSpawner\", \"Output\", \"\", \"\"]] | call pcg.Connect(\"/Game/E2E/PCG_E2EForest\", $[0], $[1], $[2], $[3])"
   },
   "assert": {
-    "pattern": "AttributeFilterRange\\.InsideFilter -> Difference\\.Source.*BoundsModifier\\.Out -> Difference\\.Differences.*StaticMeshSpawner\\.Out -> Output\\.Out"
+    "pattern": "AttributeFilterRange\\.InsideFilter -> Difference\\.Source.*BoundsModifier\\.Out -> Difference\\.Differences.*Difference\\.Out -> SelfPruning\\.In \\(through ToPoint\\b.*StaticMeshSpawner\\.Out -> Output\\.Out"
   }
 }
