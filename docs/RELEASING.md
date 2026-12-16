@@ -713,9 +713,11 @@ the repo (see *The smoke host project*), and `build-plugin-zip` finds UE 5.8 lik
 
 `connection-smoke` needs a real host `.uproject`. It is the repo's `tests/smoke-host`
 (a copy of the workspace's `engines/unreal/test-project`, `UnrealTestProject`) plus this PR's
-`UnrealMCP` plugin source: `ue_ci.py smoke-host` syncs both (changed files only) into `smoke-host/` beside
-`extension_suite.py`'s build caches (Windows `C:\wt\unreal-tests\<hash>\`, elsewhere
-`.artifacts/tests/` in the checkout), which survive jobs on the runner slot, so its Binaries,
+`UnrealMCP` plugin source: `ue_ci.py smoke-host` syncs both (changed files only) into
+`smoke-host/UE-<ver>-<engine path hash>/` beside `extension_suite.py`'s build caches (Windows
+`C:\wt\unreal-tests\<hash>\`, elsewhere `.artifacts/tests/` in the checkout). Like those caches it is
+keyed by the engine install (two installs of one UE version sharing an Intermediate fail with C2011).
+They survive jobs on the runner slot, so its Binaries,
 Intermediate and DerivedDataCache stay warm, and the host editor build recompiles only what changed
 (no from-scratch `BuildPlugin` here: the plugin job validates the packaged plugin). The plugin is a real
 folder, not a link: UBT's build accelerator does not follow a symlinked plugin on macOS. Nothing is provisioned on the machine; .NET 10 comes from
