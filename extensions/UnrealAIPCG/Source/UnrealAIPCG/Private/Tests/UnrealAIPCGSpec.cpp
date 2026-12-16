@@ -26,6 +26,8 @@
 #include "PCGComponent.h"
 #include "PCGGraph.h"
 #include "PCGNode.h"
+#include "PCGEdge.h"
+#include "PCGPin.h"
 #include "PCGVolume.h"
 
 #include "UnrealAIPCGCatalog.h"
@@ -409,6 +411,40 @@ void FUnrealAIPCGSpec::Define()
 			TestTrue(TEXT("removed"), Run(TEXT("RemoveNode"), { Lit(G), Lit(TEXT("DensityFilter")) }));
 			TestEqual(TEXT("two nodes"), Graph->GetNodes().Num(), 2);
 			TestFalse(TEXT("its edges went with it"), HasEdge(*Graph, TEXT("CreatePointsGrid.Out -> DensityFilter.In")));
+			TestTrue(TEXT("test asset deleted"), DeleteAsset(G));
+		});
+
+		It("connects spatial data into a point pin through the conversion PCG needs", [this]()
+		{
+			using namespace UnrealAIPCGSpecLocal;
+			const FString G = TEXT("/Game/RqlSpecPCG/PCG_Convert_") + FGuid::NewGuid().ToString(EGuidFormats::Digits).Left(12);
+			TestTrue(TEXT("created"), Run(TEXT("CreateGraph"), { Lit(G) }));
+			UPCGGraph* Graph = LoadGraph(G);
+			if (!TestNotNull(TEXT("the graph asset"), Graph))
+				return;
+			TestTrue(TEXT("grid added"), Run(TEXT("AddNode"), { Lit(G), Lit(TEXT("Create Points Grid")) }));
+			TestTrue(TEXT("difference added"), Run(TEXT("AddNode"), { Lit(G), Lit(TEXT("Difference")) }));
+			TestTrue(TEXT("pruning added"), Run(TEXT("AddNode"), { Lit(G), Lit(TEXT("Self Pruning")) }));
+			TestTrue(TEXT("grid -> difference"), Run(TEXT("Connect"), { Lit(G), Lit(TEXT("CreatePointsGrid")), Lit(TEXT("Difference")), Lit(TEXT("")), Lit(TEXT("Source")) }));
+
+			// pcg | call Connect("@G@", "Difference", "SelfPruning")      (Spatial into Point: UE 5.9's AddEdge refuses it direct)
+			TSharedPtr<FJsonObject> Result;
+			const bool bConnected = Run(TEXT("Connect"), { Lit(G), Lit(TEXT("Difference")), Lit(TEXT("SelfPruning")) }, &Result);
+			TestTrue(*FString::Printf(TEXT("difference -> pruning (%s)"), *Json(Result)), bConnected);
+			TestTrue(TEXT("names the edge"), Json(Result).Contains(TEXT("Difference.Out -> SelfPruning.In")));
+			const UPCGNode* Pruning = UnrealAIPCG::FindNode(*Graph, TEXT("SelfPruning"));
+			const UPCGPin* In = Pruning ? Pruning->GetInputPin(TEXT("In")) : nullptr;
+			if (!TestNotNull(TEXT("the pruning input"), In) || !TestEqual(TEXT("one feed"), In->EdgeCount(), 1))
+				return;
+			// Fed directly, or by the conversion node that Difference feeds (the result names it: "through ToPoint, ...").
+			const UPCGNode* Feeder = In->Edges[0]->InputPin->Node;
+			const UPCGNode* Difference = UnrealAIPCG::FindNode(*Graph, TEXT("Difference"));
+			if (Feeder != Difference)
+			{
+				TestTrue(TEXT("the result names the conversion node"), Json(Result).Contains(TEXT("through ") + Feeder->GetName()));
+				const UPCGPin* FeederIn = Feeder->GetInputPins().Num() ? Feeder->GetInputPins()[0].Get() : nullptr;
+				TestTrue(TEXT("Difference feeds the conversion"), FeederIn && FeederIn->EdgeCount() == 1 && FeederIn->Edges[0]->InputPin->Node == Difference);
+			}
 			TestTrue(TEXT("test asset deleted"), DeleteAsset(G));
 		});
 
