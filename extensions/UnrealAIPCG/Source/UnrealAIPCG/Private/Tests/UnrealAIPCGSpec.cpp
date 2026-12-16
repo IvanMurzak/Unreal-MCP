@@ -560,6 +560,32 @@ void FUnrealAIPCGSpec::Define()
 			TestTrue(TEXT("test asset deleted"), DeleteAsset(G));
 		});
 
+		It("generates through the conversion Connect adds: Difference -> Self Pruning keeps the points", [this]()
+		{
+			using namespace UnrealAIPCGSpecLocal;
+			const FString Id = FGuid::NewGuid().ToString(EGuidFormats::Digits).Left(12);
+			const FString G = TEXT("/Game/RqlSpecPCG/PCG_Through_") + Id;
+			const FString Label = TEXT("RqlSpecPCGThrough_") + Id;
+			TestTrue(TEXT("created"), Run(TEXT("CreateGraph"), { Lit(G) }));
+			// Grid -> Difference (nothing subtracted) -> To Point (Connect adds it) -> Self Pruning -> a cube on each point -> Output.
+			TestTrue(TEXT("a cube on each grid point"), AddMeshGrid(G, TEXT("/Engine/BasicShapes/Cube")));
+			TestTrue(TEXT("difference added"), Run(TEXT("AddNode"), { Lit(G), Lit(TEXT("Difference")) }));
+			TestTrue(TEXT("pruning added"), Run(TEXT("AddNode"), { Lit(G), Lit(TEXT("Self Pruning")) }));
+			TestTrue(TEXT("grid -> spawner removed"), Run(TEXT("Disconnect"), { Lit(G), Lit(TEXT("CreatePointsGrid")), Lit(TEXT("StaticMeshSpawner")) }));
+			TestTrue(TEXT("grid -> difference"), Run(TEXT("Connect"), { Lit(G), Lit(TEXT("CreatePointsGrid")), Lit(TEXT("Difference")), Lit(TEXT("")), Lit(TEXT("Source")) }));
+			TestTrue(TEXT("difference -> pruning"), Run(TEXT("Connect"), { Lit(G), Lit(TEXT("Difference")), Lit(TEXT("SelfPruning")) }));
+			TestTrue(TEXT("pruning -> spawner"), Run(TEXT("Connect"), { Lit(G), Lit(TEXT("SelfPruning")), Lit(TEXT("StaticMeshSpawner")) }));
+
+			// pcg | call SpawnVolume("@G@", "(0, 0, 0)", "(2000, 2000, 1000)", "@LABEL@")      pcg | call Generate("@LABEL@")
+			TestTrue(TEXT("volume placed"), Run(TEXT("SpawnVolume"), { Lit(G), Lit(TEXT("(0, 0, 0)")), Lit(TEXT("(2000, 2000, 1000)")), Lit(Label) }));
+			TSharedPtr<FJsonObject> Result;
+			TestTrue(TEXT("generated"), Run(TEXT("Generate"), { Lit(Label) }, &Result));
+			TestTrue(*FString::Printf(TEXT("cubes spawned through the conversion (%s)"), *Json(Result).Left(600)), Json(Result).Contains(TEXT("Cube: ")));
+			TestTrue(TEXT("cleaned up"), Run(TEXT("Cleanup"), { Lit(Label) }));
+			DestroyLabelled(Label);
+			TestTrue(TEXT("test asset deleted"), DeleteAsset(G));
+		});
+
 		It("generates on a PCG volume, regenerates with another parameter and seed, and cleans up", [this]()
 		{
 			using namespace UnrealAIPCGSpecLocal;
