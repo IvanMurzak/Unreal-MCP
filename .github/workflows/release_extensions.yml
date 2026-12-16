@@ -67,12 +67,14 @@ jobs:
       matrix:
         os: [windows, macos]
         ue: ['5.7', '5.8']
-    # Deterministic: every engine on both Windows and macOS, pinned by the OS label (see
+        include:
+          - { os: windows, ue: '5.9' }  # no macOS runner carries UE 5.9 yet (as in release.yml)
+    # Deterministic: 5.7/5.8 on both Windows and macOS, 5.9 on Windows, pinned by the OS label (see
     # release.yml's plugin job).
     runs-on:
       - self-hosted
       - ${{ matrix.os }}
-      - ${{ fromJSON('{"5.7":"unreal-5-7","5.8":"unreal-5-8"}')[matrix.ue] }}
+      - ${{ fromJSON('{"5.7":"unreal-5-7","5.8":"unreal-5-8","5.9":"unreal-5-9"}')[matrix.ue] }}
     timeout-minutes: 180
     env:
       GH_TOKEN: ${{ github.token }}

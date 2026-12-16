@@ -99,7 +99,7 @@ py -3 scripts/extension_release.py package --plugin UnrealAINiagara
 After that PR is reviewed/merged, dispatch `release_extensions.yml` on main with one plugin name, comma-separated names, or `all`. A batch runs the shared
 suite once per engine, then publishes independent releases only for the selected components.
 Default `dry_run=true` runs all tooling checks, isolated builds, combined Automation and E2E on
-UE 5.7 + 5.8, then uploads the one package as an Actions artifact. Publication needs a separate,
+UE 5.7 + 5.8 (Windows and macOS) and UE 5.9 (Windows), then uploads the one package as an Actions artifact. Publication needs a separate,
 explicitly authorized dispatch with `dry_run=false`. Missing engine checks are never success/skipped
 release gates. Local runs and CI use the same exclusive machine-wide file lock, so interactive builds cannot
 collide with CI UBT/AutomationTool. The workflow serializes all component/index publication and holds the existing machine
