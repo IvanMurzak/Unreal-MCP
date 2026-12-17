@@ -6,6 +6,8 @@
 #include "CoreMinimal.h"
 #include "Misc/AutomationTest.h"
 #include "UObject/Package.h"
+#include "HAL/IConsoleManager.h"
+#include "Engine/Engine.h" // GEngine: the Outer a real game instance needs (ClassWithin=UEngine)
 #include "Engine/World.h"
 #include "Engine/GameInstance.h" // a transient UGameInstance as the subsystem's Outer (ClassWithin=UGameInstance)
 
@@ -159,6 +161,34 @@ void FUnrealMcpRuntimeSubsystemSpec::Define()
 			// via Get(WorldContext); a null context (no world / no game instance) must resolve to null, not
 			// dereference. This is the guard that keeps a Disconnect-on-shutdown path orphan-safe.
 			TestNull(TEXT("Get(nullptr) -> null"), UUnrealMcpRuntimeSubsystem::Get(nullptr));
+		});
+	});
+
+	Describe("Several game instances in one process (PIE with Number of Players > 1)", [this]()
+	{
+		// Issue #509: every PIE player has its own game instance, hence its own runtime subsystem, while console command
+		// names are process-global. Each subsystem used to register UnrealMcp.Connect / .Disconnect itself: the second
+		// registration freed the first subsystem's command objects, and its Deinitialize then crashed on them.
+		It("keeps the console commands registered, and tears down cleanly in the order the instances started", [this]()
+		{
+			const auto HasCommands = []()
+			{
+				IConsoleManager& Console = IConsoleManager::Get();
+				return Console.FindConsoleObject(TEXT("UnrealMcp.Connect")) != nullptr
+					&& Console.FindConsoleObject(TEXT("UnrealMcp.Disconnect")) != nullptr;
+			};
+
+			UGameInstance* First = NewObject<UGameInstance>(GEngine);
+			UGameInstance* Second = NewObject<UGameInstance>(GEngine);
+			First->Init();
+			Second->Init();
+			TestNotNull(TEXT("first instance has a runtime subsystem"), First->GetSubsystem<UUnrealMcpRuntimeSubsystem>());
+			TestNotNull(TEXT("second instance has a runtime subsystem"), Second->GetSubsystem<UUnrealMcpRuntimeSubsystem>());
+			TestTrue(TEXT("commands registered with two instances"), HasCommands());
+
+			First->Shutdown();
+			TestTrue(TEXT("commands survive the first instance"), HasCommands());
+			Second->Shutdown();
 		});
 	});
 

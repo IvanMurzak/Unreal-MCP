@@ -63,8 +63,8 @@ enum class EUnrealMcpRuntimeConnectionMode : uint8
  *  5. Loopback-host default: Connect rejects non-loopback hosts unless bAllowRemoteHost is passed.
  *
  * QA convenience without a recompile: the console commands `UnrealMcp.Connect <host> [token]` and
- * `UnrealMcp.Disconnect` (registered in Initialize, de-registered in Deinitialize) drive Connect/Disconnect
- * on the active game instance's subsystem.
+ * `UnrealMcp.Disconnect` (registered once by the module, not per subsystem) drive Connect/Disconnect on the
+ * subsystem of the game instance whose console they are typed in.
  */
 UCLASS()
 class UNREALMCPRUNTIME_API UUnrealMcpRuntimeSubsystem : public UGameInstanceSubsystem
@@ -182,13 +182,6 @@ public:
 	static bool IsLoopbackHost(const FString& Host);
 
 private:
-	/** Register / unregister the QA console commands (UnrealMcp.Connect / UnrealMcp.Disconnect). */
-	void RegisterConsoleCommands();
-	void UnregisterConsoleCommands();
-
-	/** `UnrealMcp.Connect <host> [token]` handler: parse args and call Connect (loopback-only, Custom mode). */
-	void HandleConnectCommand(const TArray<FString>& Args);
-
 	// Runtime-owned machinery (registry/dispatcher/bridge/sidecar/extensions — mirrors FUnrealMcpEditorCoordinator,
 	// §12.3 Model A) held behind a PImpl defined in the .cpp. See the file-top note for why this is a PImpl and
 	// not a set of forward-declared TUniquePtr members.
@@ -199,8 +192,4 @@ private:
 	FString IpcToken;
 	/** The bound loopback port from BridgeServer->Start; > 0 once the listener armed. */
 	int32 BoundPort = -1;
-
-	/** The console-command objects (owned by IConsoleManager; we hold them to deregister in Deinitialize). */
-	IConsoleObject* ConnectCommand = nullptr;
-	IConsoleObject* DisconnectCommand = nullptr;
 };

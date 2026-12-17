@@ -30,7 +30,7 @@ void AMyGameMode::BeginPlay()
 
 **2. 从 Blueprint** — `Get Unreal MCP Runtime Subsystem`（`Get` 节点，支持 `WorldContext`）→ **`Connect`**（**Unreal MCP** 类别下的 `BlueprintCallable` 节点；`Token` / `Mode` / `bAllowRemoteHost` 是高级引脚）。配合 **`Disconnect`** 节点，以及用于查询状态的 **`Is Connected`** 纯节点使用。
 
-**3. 从控制台**（方便 QA，无需重新编译）— 在子系统存活期间注册：
+**3. 从控制台**（方便 QA，无需重新编译）— 作用于您输入命令的控制台所属的运行中游戏：
 
 ```
 UnrealMcp.Connect <host> [token]

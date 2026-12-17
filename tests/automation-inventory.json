@@ -27,7 +27,7 @@
   "UnrealMcp.Resources.ExtensionPass": 3,
   "UnrealMcp.Resources.Registry": 11,
   "UnrealMcp.RuntimeExtensionProvider": 3,
-  "UnrealMcp.RuntimeSubsystem": 11,
+  "UnrealMcp.RuntimeSubsystem": 12,
   "UnrealMcp.Scaffold": 2,
   "UnrealMcp.SerializationCheck": 4,
   "UnrealMcp.Server": 12,

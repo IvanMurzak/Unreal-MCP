@@ -36,7 +36,7 @@ void AMyGameMode::BeginPlay()
 
 ‏**2. من Blueprint** — `Get Unreal MCP Runtime Subsystem` (عقدة `Get`، المدركة لـ `WorldContext`) → **`Connect`** (عقدة `BlueprintCallable` ضمن الفئة **Unreal MCP**؛ و`Token` / `Mode` / `bAllowRemoteHost` منافذ متقدمة). استخدمها مع عقدة **`Disconnect`** والعقدة النقية **`Is Connected`** لمعرفة الحالة.
 
-‏**3. من وحدة التحكم** (لتسهيل عمل QA، دون إعادة تجميع) — تُسجَّل ما دام الـ subsystem موجودًا:
+‏**3. من وحدة التحكم** (لتسهيل عمل QA، دون إعادة تجميع) — تعمل على اللعبة قيد التشغيل التي تكتبها في وحدة تحكمها:
 
 </div>
 

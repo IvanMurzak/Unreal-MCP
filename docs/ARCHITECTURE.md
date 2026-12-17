@@ -1582,7 +1582,8 @@ host/token/mode (reuse `BuildEffectiveConnectionConfig`) and `clientRole:"runtim
 `"editor"`; the sidecar sets McpPlugin's `ConnectionConfig.ClientRole`, sent as `client_role`, so the server keeps the
 editor and a running game side by side instead of one replacing the other). Defer sidecar spawn to Connect (a game that
 never calls Connect spawns zero child procs). Also: a Blueprint `Connect MCP` node; console commands
-`UnrealMcp.Connect <host> [token]` / `UnrealMcp.Disconnect` (QA without recompile). REJECT any
+`UnrealMcp.Connect <host> [token]` / `UnrealMcp.Disconnect` (QA without recompile), registered once per process; the
+world they are typed in picks the subsystem (PIE has one per player). REJECT any
 config-asset that auto-connects.
 
 ### 12.5 Sidecar packaging into non-editor builds — **R2**
