@@ -94,11 +94,12 @@ void UUnrealMcpRuntimeSubsystem::Initialize(FSubsystemCollectionBase& Collection
 	// §12.6: install the RUNTIME world resolver BEFORE any tool body can run, so a runtime tool resolves the
 	// live game world (not the editor world). Held weakly via `this` — the subsystem outlives every tool call
 	// (it owns the bridge), and Deinitialize clears the resolver, so the captured `this` never dangles.
-	FUnrealMcpWorldProvider::SetWorldResolver(this, [this]() -> UWorld*
+	const auto OwnWorld = [this]() -> UWorld*
 	{
 		const UGameInstance* GI = GetGameInstance();
 		return GI ? GI->GetWorld() : nullptr;
-	});
+	};
+	FUnrealMcpWorldProvider::SetWorldResolver(this, OwnWorld);
 
 	// Build the runtime-owned machinery (mirrors FUnrealMcpEditorCoordinator, §12.3 Model A) — registry +
 	// dispatcher + bridge. The runtime module ships exactly ONE built-in tool: `ping` (a liveness probe + a
@@ -121,7 +122,8 @@ void UUnrealMcpRuntimeSubsystem::Initialize(FSubsystemCollectionBase& Collection
 	// path. The core resource family registers before the bridge arms so the first resource-manifest a v2 sidecar
 	// reads on handshake already includes it. No §7/§8 resource filters here (the runtime path applies none).
 	Impl->ResourceRegistry = MakeUnique<FUnrealMcpResourceRegistry>();
-	UnrealMcpCoreResources::Register(*Impl->ResourceRegistry);
+	// They read THIS game instance's world: with several PIE players the active world is only the latest one's.
+	UnrealMcpCoreResources::Register(*Impl->ResourceRegistry, OwnWorld);
 
 	Impl->Dispatcher = MakeUnique<FUnrealMcpGameThreadDispatcher>();
 	Impl->BridgeServer = MakeUnique<FUnrealMcpBridgeServer>(

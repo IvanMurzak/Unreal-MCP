@@ -1615,6 +1615,8 @@ Resolvers are keyed by owner and stacked: the latest one answers and clearing an
 the world back to the previous one. In the editor, PIE's game instance creates the runtime subsystem, so
 during PIE the tools resolve the PIE world and the editor world again once PIE ends (a plain global used
 to be cleared at PIE end, leaving every editor tool without a world until restart).
+The active world is process-wide, so it is only right for the editor: each runtime subsystem registers the core
+resources with its OWN game instance's world, because PIE runs one subsystem per player.
 PIE subtlety (verify on 5.7): the editor resolver may later return `GEditor->PlayWorld` when set, so
 editor-driven tools follow the user into PIE (matches Unity) — deferred until the runtime families need it.
 

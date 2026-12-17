@@ -335,6 +335,14 @@ void FUnrealMcpPythonToolsSpec::Define()
 		TestEqual(TEXT("a warning says so only when capped"), R.Message.Contains(TEXT("was capped at 3000")), bCapped);
 		const FUnrealMcpToolResult After = Run(TEXT("import sys\nsys.getrecursionlimit()"));
 		TestEqual(TEXT("the host's limit is back"), After.Message, Before.Message);
+
+		// The tool text tells the agent what this engine's Python really does.
+		FUnrealMcpToolRegistry Registry;
+		UnrealMcpPythonTools::Register(Registry);
+		const FUnrealMcpRegisteredTool* Tool = Registry.Find(TEXT("python-exec"));
+		if (TestNotNull(TEXT("python-exec"), Tool))
+			TestTrue(TEXT("the description matches"), Tool->Description.Contains(
+				bCapped ? TEXT("sys.setrecursionlimit is capped at 3000.") : TEXT("sys.setrecursionlimit is not capped")));
 	});
 
 	It("imports helpers from an include folder", [this]()

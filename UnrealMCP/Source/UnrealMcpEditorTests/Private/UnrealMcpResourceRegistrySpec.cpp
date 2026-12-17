@@ -8,6 +8,8 @@
 #include "Misc/Base64.h"
 #include "UnrealMcpRuntimeCoreResources.h"
 #include "UnrealMcpResourceRegistry.h"
+#include "Engine/World.h"
+#include "UObject/Package.h"
 #include "Dom/JsonObject.h"
 #include "Dom/JsonValue.h"
 #include "Serialization/JsonReader.h"
@@ -87,6 +89,30 @@ void FUnrealMcpResourceRegistrySpec::Define()
 				if (Parsed.IsValid())
 					TestTrue(TEXT("has hasWorld field"), Parsed->HasField(TEXT("hasWorld")));
 			}
+		});
+
+		It("reads the levels of the world it was registered for, not the active one", [this]()
+		{
+			// PIE with several players: each game instance has its own registry, while the active world is only the latest
+			// player's, so an agent connected to the first player used to read the last one's levels.
+			const auto ReadWorldName = [this](UWorld* World)
+			{
+				FUnrealMcpResourceRegistry Registry;
+				UnrealMcpCoreResources::Register(Registry, [World]() { return World; });
+				const FUnrealMcpResourceResult Result = Registry.Read(TEXT("unreal://project/levels"));
+				TSharedPtr<FJsonObject> Parsed;
+				if (TestEqual(TEXT("one content block"), Result.Contents.Num(), 1))
+					FJsonSerializer::Deserialize(TJsonReaderFactory<>::Create(Result.Contents[0].Text), Parsed);
+				FString Name;
+				if (Parsed.IsValid())
+					Parsed->TryGetStringField(TEXT("worldName"), Name);
+				return Name;
+			};
+			UWorld* First = NewObject<UWorld>(GetTransientPackage());
+			UWorld* Second = NewObject<UWorld>(GetTransientPackage());
+			TestEqual(TEXT("first player's world"), ReadWorldName(First), First->GetName());
+			TestEqual(TEXT("second player's world"), ReadWorldName(Second), Second->GetName());
+			TestEqual(TEXT("no world yet: an empty snapshot, not another player's"), ReadWorldName(nullptr), FString());
 		});
 
 		It("reads unreal://project/icon as a base64 PNG blob (image/png) that decodes to PNG-magic bytes", [this]()
