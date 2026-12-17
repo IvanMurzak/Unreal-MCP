@@ -29,7 +29,10 @@ runs:
         UE_VERSION: ${{ inputs.version }}
       run: |
         $root = [Environment]::GetEnvironmentVariable('UE_ROOT_' + $env:UE_VERSION.Replace('.', '_')); if (-not $root) { $root = "C:\Program Files\Epic Games\UE_$env:UE_VERSION" }
-        & "$root\Engine\Binaries\ThirdParty\Python3\Win64\python.exe" "$env:GITHUB_WORKSPACE\.github\scripts\ue_env.py" --version $env:UE_VERSION; exit $LASTEXITCODE
+        # UE 5.9 moved it from Python3\Win64 to Python3\<python version>\Win64.
+        $python = "Win64", "*\Win64" | ForEach-Object { Get-Item "$root\Engine\Binaries\ThirdParty\Python3\$_\python.exe" -ErrorAction SilentlyContinue } | Select-Object -First 1
+        if (-not $python) { Write-Output "::error::ue-env: no bundled Python under $root\Engine\Binaries\ThirdParty\Python3"; exit 1 }
+        & $python.FullName "$env:GITHUB_WORKSPACE\.github\scripts\ue_env.py" --version $env:UE_VERSION; exit $LASTEXITCODE
     - if: runner.os != 'Windows'
       shell: bash
       env:
@@ -37,4 +40,7 @@ runs:
       run: |
         var="UE_ROOT_${UE_VERSION//./_}"; platform=$([ "$(uname)" = Darwin ] && echo Mac || echo Linux); root="${!var:-$([ "$platform" = Mac ] && echo "/Users/Shared/Epic Games/UE_$UE_VERSION" || true)}"
         [ -n "$root" ] || { echo "::error::ue-env: no default UE $UE_VERSION location on this OS; set $var in the runner's environment"; exit 1; }
-        exec "$root/Engine/Binaries/ThirdParty/Python3/$platform/bin/python3" "$GITHUB_WORKSPACE/.github/scripts/ue_env.py" --version "$UE_VERSION"
+        for python in "$root/Engine/Binaries/ThirdParty/Python3/$platform/bin/python3" "$root/Engine/Binaries/ThirdParty/Python3/"*"/$platform/bin/python3"; do
+          if [ -x "$python" ]; then exec "$python" "$GITHUB_WORKSPACE/.github/scripts/ue_env.py" --version "$UE_VERSION"; fi
+        done
+        echo "::error::ue-env: no bundled Python under $root/Engine/Binaries/ThirdParty/Python3"; exit 1
