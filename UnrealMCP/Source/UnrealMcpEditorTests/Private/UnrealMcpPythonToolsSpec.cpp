@@ -325,11 +325,14 @@ void FUnrealMcpPythonToolsSpec::Define()
 
 	It("caps sys.setrecursionlimit while a snippet runs (Python 3.11 would overflow the C stack) and restores it after", [this]()
 	{
+		// Python 3.12+ checks the C stack itself, so Code-Exec caps nothing there (UE 5.9 ships Python 3.13).
+		const bool bCapped = Run(TEXT("import sys\nsys.version_info < (3, 12)")).Message.StartsWith(TEXT("True"), ESearchCase::IgnoreCase);
+		const TCHAR* const Expected = bCapped ? TEXT("3000") : TEXT("1000000");
 		const FUnrealMcpToolResult Before = Run(TEXT("import sys\nsys.getrecursionlimit()"));
 		const FUnrealMcpToolResult R = Run(TEXT("import sys\nsys.setrecursionlimit(1000000)\nsys.getrecursionlimit()"));
 		TestTrue(*FString::Printf(TEXT("success (%s)"), *R.Message), R.bSuccess);
-		TestTrue(*FString::Printf(TEXT("capped at 3000 (%s)"), *R.Message), R.Message.StartsWith(TEXT("3000")));
-		TestTrue(TEXT("says so in a warning"), R.Message.Contains(TEXT("was capped at 3000")));
+		TestTrue(*FString::Printf(TEXT("the limit is %s (%s)"), Expected, *R.Message), R.Message.StartsWith(Expected));
+		TestEqual(TEXT("a warning says so only when capped"), R.Message.Contains(TEXT("was capped at 3000")), bCapped);
 		const FUnrealMcpToolResult After = Run(TEXT("import sys\nsys.getrecursionlimit()"));
 		TestEqual(TEXT("the host's limit is back"), After.Message, Before.Message);
 	});

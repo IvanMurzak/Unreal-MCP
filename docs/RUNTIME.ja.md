@@ -30,7 +30,7 @@ void AMyGameMode::BeginPlay()
 
 **2. Blueprint から** — `Get Unreal MCP Runtime Subsystem`（`Get` ノード、`WorldContext` 対応）→ **`Connect`**（**Unreal MCP** カテゴリの `BlueprintCallable` ノード。`Token` / `Mode` / `bAllowRemoteHost` は詳細ピン）。**`Disconnect`** ノードと、状態確認用の純粋ノード **`Is Connected`** と組み合わせて使います。
 
-**3. コンソールから**（QA 向けの手軽な方法で、再コンパイル不要）— サブシステムが生きている間に登録されます:
+**3. コンソールから**（QA 向けの手軽な方法で、再コンパイル不要）— 入力したコンソールの実行中のゲームに対して動作します:
 
 ```
 UnrealMcp.Connect <host> [token]

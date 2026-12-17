@@ -36,7 +36,7 @@ void AMyGameMode::BeginPlay()
 
 ‏**2. از Blueprint** — `Get Unreal MCP Runtime Subsystem` (نود `Get`، آگاه از `WorldContext`) → **`Connect`** (یک نود `BlueprintCallable` در دسته **Unreal MCP**؛ `Token` / `Mode` / `bAllowRemoteHost` پین‌های پیشرفته هستند). برای وضعیت، آن را با نود **`Disconnect`** و نود pure **`Is Connected`** همراه کنید.
 
-‏**3. از کنسول** (برای راحتی QA، بدون کامپایل دوباره) — تا زمانی که subsystem زنده است ثبت می‌شوند:
+‏**3. از کنسول** (برای راحتی QA، بدون کامپایل دوباره) — روی همان بازی در حال اجرا عمل می‌کنند که در کنسول آن تایپشان می‌کنید:
 
 </div>
 
