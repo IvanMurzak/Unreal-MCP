@@ -49,6 +49,44 @@ struct UUnrealMcpRuntimeSubsystem::FRuntimeImpl
 	TUniquePtr<FUnrealMcpExtensionManager> ExtensionManager;
 };
 
+// The QA console commands (§12.4). Console names are process-global while there is one subsystem per game instance
+// (PIE runs one per player), so the module registers them once and the world a command is typed in picks the subsystem.
+// Never register them per subsystem: a second registration frees the first one's command objects (issue #509).
+static UUnrealMcpRuntimeSubsystem* RuntimeConsoleFindSubsystem(const UWorld* World)
+{
+	UUnrealMcpRuntimeSubsystem* Subsystem = UUnrealMcpRuntimeSubsystem::Get(World);
+	if (!Subsystem) // typed outside a game world (e.g. the editor's own console during PIE): the latest running game
+		Subsystem = UUnrealMcpRuntimeSubsystem::Get(FUnrealMcpWorldProvider::GetActiveWorld());
+	if (!Subsystem)
+		UE_LOG(LogUnrealMcp, Warning, TEXT("[Unreal-MCP] no running game: start Play (or the game) first."));
+	return Subsystem;
+}
+
+static FAutoConsoleCommandWithWorldAndArgs GRuntimeConnectCommand(
+	TEXT("UnrealMcp.Connect"),
+	TEXT("Connect the runtime MCP bridge: UnrealMcp.Connect <host> [token]. Loopback hosts only."),
+	FConsoleCommandWithWorldAndArgsDelegate::CreateStatic([](const TArray<FString>& Args, UWorld* World)
+	{
+		if (Args.Num() < 1)
+		{
+			UE_LOG(LogUnrealMcp, Warning, TEXT("[Unreal-MCP] usage: UnrealMcp.Connect <host> [token]"));
+			return;
+		}
+
+		// The console path never passes bAllowRemoteHost — a remote host is rejected exactly like the API (§12.8 #5).
+		if (UUnrealMcpRuntimeSubsystem* Subsystem = RuntimeConsoleFindSubsystem(World))
+			Subsystem->Connect(Args[0], Args.Num() >= 2 ? Args[1] : FString());
+	}));
+
+static FAutoConsoleCommandWithWorld GRuntimeDisconnectCommand(
+	TEXT("UnrealMcp.Disconnect"),
+	TEXT("Disconnect the runtime MCP bridge and tear down the sidecar."),
+	FConsoleCommandWithWorldDelegate::CreateStatic([](UWorld* World)
+	{
+		if (UUnrealMcpRuntimeSubsystem* Subsystem = RuntimeConsoleFindSubsystem(World))
+			Subsystem->Disconnect();
+	}));
+
 void UUnrealMcpRuntimeSubsystem::Initialize(FSubsystemCollectionBase& Collection)
 {
 	Super::Initialize(Collection);
@@ -136,14 +174,10 @@ void UUnrealMcpRuntimeSubsystem::Initialize(FSubsystemCollectionBase& Collection
 			TEXT("[Unreal-MCP] runtime subsystem initialized (listener armed on port %d, NOT connected — call Connect() to opt in)."),
 			BoundPort);
 	}
-
-	RegisterConsoleCommands();
 }
 
 void UUnrealMcpRuntimeSubsystem::Deinitialize()
 {
-	UnregisterConsoleCommands();
-
 	if (Impl)
 	{
 		// §1.5 graceful teardown ordering (mirrors the editor coordinator): stop auto-restarts so the bridge's
@@ -446,52 +480,4 @@ bool UUnrealMcpRuntimeSubsystem::IsLoopbackHost(const FString& Host)
 		|| Work.StartsWith(TEXT("127.")) // the whole 127.0.0.0/8 loopback block
 		|| Work == TEXT("::1")
 		|| Work == TEXT("0:0:0:0:0:0:0:1");
-}
-
-void UUnrealMcpRuntimeSubsystem::RegisterConsoleCommands()
-{
-	if (ConnectCommand || DisconnectCommand)
-		return; // idempotent
-
-	// `UnrealMcp.Connect <host> [token]` — QA opt-in without a recompile (§12.4). Loopback-only by default
-	// (the console path never passes bAllowRemoteHost; a remote host is rejected exactly like the API).
-	ConnectCommand = IConsoleManager::Get().RegisterConsoleCommand(
-		TEXT("UnrealMcp.Connect"),
-		TEXT("Connect the runtime MCP bridge: UnrealMcp.Connect <host> [token]. Loopback hosts only."),
-		FConsoleCommandWithArgsDelegate::CreateUObject(this, &UUnrealMcpRuntimeSubsystem::HandleConnectCommand),
-		ECVF_Default);
-
-	DisconnectCommand = IConsoleManager::Get().RegisterConsoleCommand(
-		TEXT("UnrealMcp.Disconnect"),
-		TEXT("Disconnect the runtime MCP bridge and tear down the sidecar."),
-		FConsoleCommandDelegate::CreateUObject(this, &UUnrealMcpRuntimeSubsystem::Disconnect),
-		ECVF_Default);
-}
-
-void UUnrealMcpRuntimeSubsystem::UnregisterConsoleCommands()
-{
-	if (ConnectCommand)
-	{
-		IConsoleManager::Get().UnregisterConsoleObject(ConnectCommand);
-		ConnectCommand = nullptr;
-	}
-	if (DisconnectCommand)
-	{
-		IConsoleManager::Get().UnregisterConsoleObject(DisconnectCommand);
-		DisconnectCommand = nullptr;
-	}
-}
-
-void UUnrealMcpRuntimeSubsystem::HandleConnectCommand(const TArray<FString>& Args)
-{
-	if (Args.Num() < 1)
-	{
-		UE_LOG(LogUnrealMcp, Warning, TEXT("[Unreal-MCP] usage: UnrealMcp.Connect <host> [token]"));
-		return;
-	}
-
-	const FString Host = Args[0];
-	const FString Token = Args.Num() >= 2 ? Args[1] : FString();
-	// The console path never passes bAllowRemoteHost — a remote host is rejected exactly like the API (§12.8 #5).
-	Connect(Host, Token, EUnrealMcpRuntimeConnectionMode::Custom, /*bAllowRemoteHost*/ false);
 }

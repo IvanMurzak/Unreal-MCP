@@ -72,7 +72,7 @@ def add_job_env(name: str, value: str) -> None:
 
 
 def engine_root(version: str) -> Path:
-    """The install whose bundled Python runs this script (<root>/Engine/Binaries/ThirdParty/Python3/<platform>/...)."""
+    """The install whose bundled Python runs this script (<root>/Engine/Binaries/ThirdParty/Python3/[<version>/]<platform>/...)."""
     executable = Path(sys.executable).absolute()
     root = next((p.parents[1] for p in executable.parents if p.name == "Binaries" and p.parent.name == "Engine"), None)
     if root is None or not (root / "Engine/Build/Build.version").is_file():

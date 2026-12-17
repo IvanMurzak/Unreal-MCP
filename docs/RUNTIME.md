@@ -30,7 +30,7 @@ void AMyGameMode::BeginPlay()
 
 **2. From Blueprint** — `Get Unreal MCP Runtime Subsystem` (the `Get` node, `WorldContext`-aware) → **`Connect`** (a `BlueprintCallable` node under the **Unreal MCP** category; `Token` / `Mode` / `bAllowRemoteHost` are advanced pins). Pair it with the **`Disconnect`** node and the **`Is Connected`** pure node for status.
 
-**3. From the console** (QA convenience, no recompile) — registered while the subsystem is alive:
+**3. From the console** (QA convenience, no recompile) — they act on the running game whose console you type them in:
 
 ```
 UnrealMcp.Connect <host> [token]
