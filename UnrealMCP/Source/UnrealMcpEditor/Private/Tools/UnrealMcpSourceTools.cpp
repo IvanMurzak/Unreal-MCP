@@ -1085,8 +1085,12 @@ namespace UnrealMcpSourceTools
 					return FUnrealMcpToolResult::Error(FString::Printf(TEXT("UnrealBuildTool not found at '%s'."), *Ubt));
 				}
 
-				FString Params = FString::Printf(TEXT("%s %s %s -project=\"%s\" -WaitMutex"),
-					*TargetName, *Platform, *Configuration, *UProject);
+				// UBT moves its default log (one per user, shared by every installed engine) away before it takes its
+				// per-engine lock, so without a log of its own this build fails while another engine version builds.
+				const FString UbtLog = FPaths::ConvertRelativePathToFull(
+					FPaths::ProjectSavedDir() / TEXT("UnrealBuildTool/Log-source-compile.txt"));
+				FString Params = FString::Printf(TEXT("%s %s %s -project=\"%s\" -WaitMutex -log=\"%s\""),
+					*TargetName, *Platform, *Configuration, *UProject, *UbtLog);
 				// The default Editor target in a running editor: link the loaded project modules under a suffix (see
 				// LoadedProjectModules) instead of failing on their locked DLLs. Other targets (the game) are not locked.
 				TArray<FString> SuffixedModules;

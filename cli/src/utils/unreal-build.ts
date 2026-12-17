@@ -44,6 +44,11 @@ export function isDesktopBuildPlatform(value: string): value is DesktopBuildPlat
  * a content-only (Blueprint-only) project has no target rules, so UBT fails at once on `<Project>Editor` ("Couldn't
  * find target rules file", exit 8). It builds the engine's `UnrealEditor` target in the project's context
  * (`-project=`) instead, as the editor's own "rebuild the missing modules" does, which builds its project plugins.
+ *
+ * `-log=` keeps the build off UBT's default log, one file per user for every installed engine: UBT moves the old one
+ * away before it takes its per-engine lock, so despite `-WaitMutex` a build fails at once with an `IOException` while
+ * another engine version builds any project. (Two builds of one project at once still share its log.)
+ * Not in `Saved/Logs`: UBT names its backups like the editor's, whose purge counts them.
  */
 export function resolveDesktopBuildStep(input: {
   platform: DesktopBuildPlatform;
@@ -66,6 +71,7 @@ export function resolveDesktopBuildStep(input: {
       'Development',
       `-project=${input.uprojectPath}`,
       '-WaitMutex',
+      `-log=${pathApi.join(pathApi.dirname(input.uprojectPath), 'Saved', 'UnrealBuildTool', 'Log.txt')}`,
     ],
   };
 }

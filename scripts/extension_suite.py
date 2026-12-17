@@ -180,7 +180,9 @@ def prepare(engine: Path, profile: str, selected: list[str], output: Path, *, st
 
 def build(engine: Path, project: Path) -> None:
     command = [str(engine / UE_BUILD), "UnrealMcpTestsEditor", UE_PLATFORM, "Development",
-               f"-Project={project}", "-WaitMutex", "-NoHotReloadFromIDE"]
+               f"-Project={project}", "-WaitMutex", "-NoHotReloadFromIDE",
+               # UBT's default log is shared by every engine and moved away before the per-engine lock is taken.
+               f"-log={project.parent / 'Saved/UnrealBuildTool/Log.txt'}"]
     print(f"Building {project.parent} (no editor launch)", flush=True)
     log_path = project.parent / "build.log"
 

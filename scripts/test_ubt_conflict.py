@@ -120,6 +120,9 @@ class ExtensionSuiteBuildTests(unittest.TestCase):
                 error = None
             except subprocess.CalledProcessError as raised:
                 error = raised.returncode
+            # Never UBT's default log: every engine version shares it.
+            for command in runs:
+                self.assertIn(f"-log={project.parent / 'Saved/UnrealBuildTool/Log.txt'}", command)
         return len(runs), sleeps, error
 
     def test_a_cross_session_mutex_denial_is_waited_out(self):
