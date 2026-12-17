@@ -47,7 +47,7 @@ export function isDesktopBuildPlatform(value: string): value is DesktopBuildPlat
  *
  * `-log=` keeps the build off UBT's default log, one file per user for every installed engine: UBT moves the old one
  * away before it takes its per-engine lock, so despite `-WaitMutex` a build fails at once with an `IOException` while
- * another engine version builds any project.
+ * another engine version builds any project. (Two builds of one project at once still share its log.)
  */
 export function resolveDesktopBuildStep(input: {
   platform: DesktopBuildPlatform;
