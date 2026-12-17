@@ -8,6 +8,7 @@
 #include "Misc/Base64.h"
 #include "UnrealMcpRuntimeCoreResources.h"
 #include "UnrealMcpResourceRegistry.h"
+#include "Tools/UnrealMcpWorldProvider.h"
 #include "Engine/World.h"
 #include "UObject/Package.h"
 #include "Dom/JsonObject.h"
@@ -93,8 +94,6 @@ void FUnrealMcpResourceRegistrySpec::Define()
 
 		It("reads the levels of the world it was registered for, not the active one", [this]()
 		{
-			// PIE with several players: each game instance has its own registry, while the active world is only the latest
-			// player's, so an agent connected to the first player used to read the last one's levels.
 			const auto ReadWorldName = [this](UWorld* World)
 			{
 				FUnrealMcpResourceRegistry Registry;
@@ -110,9 +109,11 @@ void FUnrealMcpResourceRegistrySpec::Define()
 			};
 			UWorld* First = NewObject<UWorld>(GetTransientPackage());
 			UWorld* Second = NewObject<UWorld>(GetTransientPackage());
+			int32 SecondOwner = 0;
+			FUnrealMcpWorldProvider::SetWorldResolver(&SecondOwner, [Second]() { return Second; }); // the latest PIE player
 			TestEqual(TEXT("first player's world"), ReadWorldName(First), First->GetName());
-			TestEqual(TEXT("second player's world"), ReadWorldName(Second), Second->GetName());
 			TestEqual(TEXT("no world yet: an empty snapshot, not another player's"), ReadWorldName(nullptr), FString());
+			FUnrealMcpWorldProvider::ClearWorldResolver(&SecondOwner);
 		});
 
 		It("reads unreal://project/icon as a base64 PNG blob (image/png) that decodes to PNG-magic bytes", [this]()
