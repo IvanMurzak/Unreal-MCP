@@ -22,6 +22,14 @@
 #include "Serialization/JsonReader.h"
 #include "Serialization/JsonSerializer.h"
 
+// What sys.setrecursionlimit does in this engine's Python: the vendored code_exec caps it on Python < 3.12 only
+// (runner.py MAX_RECURSION_LIMIT), and UE 5.9 moved from Python 3.11 to 3.13.
+#if UE_VERSION_OLDER_THAN(5, 9, 0)
+#define UNREAL_MCP_PYTHON_RECURSION_NOTE "sys.setrecursionlimit is capped at 3000. "
+#else
+#define UNREAL_MCP_PYTHON_RECURSION_NOTE "sys.setrecursionlimit is not capped: this engine's Python guards C recursion itself (RecursionError). "
+#endif
+
 namespace UnrealMcpPythonTools
 {
 	/** <Project>/.ai-game-dev/snippets: where relative `include` paths resolve. */
@@ -239,8 +247,9 @@ namespace UnrealMcpPythonTools
 			                  "runs are returned as logs too. An endless pure-Python loop or runaway recursion does not freeze the editor: it is "
 			                  "stopped with a Timeout error after 'timeout' seconds (default 30, capped below the tool timeout) and the editor keeps "
 			                  "working. A snippet waiting in join(), time.sleep() or an Event / Queue / Future wait is stopped the same way. One long "
-			                  "call into C (an unreal call, a lock acquire, queue.SimpleQueue) finishes first and the run is then a Timeout too. sys.setrecursionlimit is capped "
-			                  "at 3000. Threads the snippet starts with threading.Thread are stopped at the budget or once the run ends (when their "
+			                  "call into C (an unreal call, a lock acquire, queue.SimpleQueue) finishes first and the run is then a Timeout too. "
+			                  UNREAL_MCP_PYTHON_RECURSION_NOTE
+			                  "Threads the snippet starts with threading.Thread are stopped at the budget or once the run ends (when their "
 			                  "own Python code runs; not threads blocked in a C call, nor _thread.start_new_thread) and an unfired threading.Timer is "
 			                  "cancelled: join the work you start. Known engine crashes that take the editor down (avoid them): importing a malformed "
 			                  "or truncated OBJ through Interchange (AssetTools.import_asset_tasks / AssetImportTask) - check the file before importing it; "

@@ -8,6 +8,9 @@
 #include "Misc/Base64.h"
 #include "UnrealMcpRuntimeCoreResources.h"
 #include "UnrealMcpResourceRegistry.h"
+#include "Tools/UnrealMcpWorldProvider.h"
+#include "Engine/World.h"
+#include "UObject/Package.h"
 #include "Dom/JsonObject.h"
 #include "Dom/JsonValue.h"
 #include "Serialization/JsonReader.h"
@@ -87,6 +90,30 @@ void FUnrealMcpResourceRegistrySpec::Define()
 				if (Parsed.IsValid())
 					TestTrue(TEXT("has hasWorld field"), Parsed->HasField(TEXT("hasWorld")));
 			}
+		});
+
+		It("reads the levels of the world it was registered for, not the active one", [this]()
+		{
+			const auto ReadWorldName = [this](UWorld* World)
+			{
+				FUnrealMcpResourceRegistry Registry;
+				UnrealMcpCoreResources::Register(Registry, [World]() { return World; });
+				const FUnrealMcpResourceResult Result = Registry.Read(TEXT("unreal://project/levels"));
+				TSharedPtr<FJsonObject> Parsed;
+				if (TestEqual(TEXT("one content block"), Result.Contents.Num(), 1))
+					FJsonSerializer::Deserialize(TJsonReaderFactory<>::Create(Result.Contents[0].Text), Parsed);
+				FString Name;
+				if (Parsed.IsValid())
+					Parsed->TryGetStringField(TEXT("worldName"), Name);
+				return Name;
+			};
+			UWorld* First = NewObject<UWorld>(GetTransientPackage());
+			UWorld* Second = NewObject<UWorld>(GetTransientPackage());
+			int32 SecondOwner = 0;
+			FUnrealMcpWorldProvider::SetWorldResolver(&SecondOwner, [Second]() { return Second; }); // the latest PIE player
+			TestEqual(TEXT("first player's world"), ReadWorldName(First), First->GetName());
+			TestEqual(TEXT("no world yet: an empty snapshot, not another player's"), ReadWorldName(nullptr), FString());
+			FUnrealMcpWorldProvider::ClearWorldResolver(&SecondOwner);
 		});
 
 		It("reads unreal://project/icon as a base64 PNG blob (image/png) that decodes to PNG-magic bytes", [this]()

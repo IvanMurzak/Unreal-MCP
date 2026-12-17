@@ -34,12 +34,11 @@ namespace
 		return Out;
 	}
 
-	/** Build the unreal://project/levels JSON body from the active world (Engine-only; null-world safe). */
-	FString ResourceBuildLevelsJson()
+	/** Build the unreal://project/levels JSON body from @p World (Engine-only; null-world safe). */
+	FString ResourceBuildLevelsJson(const UWorld* World)
 	{
 		TSharedPtr<FJsonObject> Root = MakeShared<FJsonObject>();
 
-		UWorld* World = FUnrealMcpWorldProvider::GetActiveWorld();
 		if (World == nullptr)
 		{
 			// No world resolved (un-wired runtime module, or no active world yet) — return an honest empty
@@ -84,17 +83,20 @@ namespace
 
 namespace UnrealMcpCoreResources
 {
-	UNREALMCPRUNTIME_API void Register(FUnrealMcpResourceRegistry& Registry)
+	UNREALMCPRUNTIME_API void Register(FUnrealMcpResourceRegistry& Registry, TFunction<UWorld*()> World)
 	{
-		// 1. unreal://project/levels — a JSON snapshot of the active world + its levels (application/json).
+		if (!World)
+			World = &FUnrealMcpWorldProvider::GetActiveWorld;
+
+		// 1. unreal://project/levels — a JSON snapshot of the world + its levels (application/json).
 		Registry.Resource(TEXT("unreal://project/levels"))
 			.Name(TEXT("Project Levels"))
 			.Description(TEXT("A JSON snapshot of the active world and its loaded/streaming levels."))
 			.MimeType(TEXT("application/json"))
-			.Read([](const FString& Uri) -> FUnrealMcpResourceResult
+			.Read([World = MoveTemp(World)](const FString& Uri) -> FUnrealMcpResourceResult
 			{
 				// Runs ON the game thread (the dispatcher guarantees it, §4) — engine-only, no UnrealEd symbols.
-				return FUnrealMcpResourceResult::Text(Uri, ResourceBuildLevelsJson(), TEXT("application/json"));
+				return FUnrealMcpResourceResult::Text(Uri, ResourceBuildLevelsJson(World()), TEXT("application/json"));
 			});
 
 		// 2. unreal://project/icon — a tiny base64 PNG, covering the Blob (binary) round-trip end to end.
