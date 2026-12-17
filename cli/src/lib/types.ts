@@ -856,7 +856,7 @@ export interface UbtBuildStep {
   editorTarget: string;
   /** Absolute path to the `.uproject`. */
   uprojectPath: string;
-  /** The full build argument vector (target, platform, config, `-project=...`, `-WaitMutex`). */
+  /** The full build argument vector (target, platform, config, `-project=...`, `-WaitMutex`, `-log=...`). */
   args: string[];
 }
 

@@ -18,7 +18,7 @@ describe('unreal-build', () => {
       const step = resolveDesktopBuildStep({ platform: 'win32', engineRoot: 'C:/UE', projectName: 'MyGame', uprojectPath });
       expect(step.ubtPath.replace(/\\/g, '/')).toContain('C:/UE/Engine/Binaries/DotNET/UnrealBuildTool/UnrealBuildTool.exe');
       expect(step.editorTarget).toBe('MyGameEditor');
-      expect(step.args).toEqual(['MyGameEditor', 'Win64', 'Development', `-project=${uprojectPath}`, '-WaitMutex', `-log=${path.win32.join(dir, 'Saved', 'Logs', 'UnrealBuildTool.txt')}`]);
+      expect(step.args).toEqual(['MyGameEditor', 'Win64', 'Development', `-project=${uprojectPath}`, '-WaitMutex', `-log=${path.win32.join(dir, 'Saved', 'UnrealBuildTool', 'Log.txt')}`]);
     } finally {
       rmTempDir(dir);
     }
@@ -32,7 +32,7 @@ describe('unreal-build', () => {
       const uprojectPath = path.join(dir, 'MyGame.uproject');
       const step = resolveDesktopBuildStep({ platform: 'win32', engineRoot: 'C:/UE', projectName: 'MyGame', uprojectPath });
       expect(step.editorTarget).toBe('UnrealEditor');
-      expect(step.args).toEqual(['UnrealEditor', 'Win64', 'Development', `-project=${uprojectPath}`, '-WaitMutex', `-log=${path.win32.join(dir, 'Saved', 'Logs', 'UnrealBuildTool.txt')}`]);
+      expect(step.args).toEqual(['UnrealEditor', 'Win64', 'Development', `-project=${uprojectPath}`, '-WaitMutex', `-log=${path.win32.join(dir, 'Saved', 'UnrealBuildTool', 'Log.txt')}`]);
     } finally {
       rmTempDir(dir);
     }
@@ -47,7 +47,7 @@ describe('unreal-build', () => {
     });
     expect(step.ubtPath).toBe('/UE/Engine/Build/BatchFiles/Mac/Build.sh');
     expect(step.args[1]).toBe('Mac');
-    expect(step.args).toContain('-log=/Proj/Saved/Logs/UnrealBuildTool.txt');
+    expect(step.args).toContain('-log=/Proj/Saved/UnrealBuildTool/Log.txt');
   });
 
   it('resolves the Linux desktop build step', () => {

@@ -1088,7 +1088,7 @@ namespace UnrealMcpSourceTools
 				// UBT moves its default log (one per user, shared by every installed engine) away before it takes its
 				// per-engine lock, so without a log of its own this build fails while another engine version builds.
 				const FString UbtLog = FPaths::ConvertRelativePathToFull(
-					FPaths::ProjectLogDir() / TEXT("UnrealBuildTool-source-compile.txt"));
+					FPaths::ProjectSavedDir() / TEXT("UnrealBuildTool/Log-source-compile.txt"));
 				FString Params = FString::Printf(TEXT("%s %s %s -project=\"%s\" -WaitMutex -log=\"%s\""),
 					*TargetName, *Platform, *Configuration, *UProject, *UbtLog);
 				// The default Editor target in a running editor: link the loaded project modules under a suffix (see
