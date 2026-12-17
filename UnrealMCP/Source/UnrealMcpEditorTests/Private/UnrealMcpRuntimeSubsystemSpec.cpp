@@ -19,7 +19,7 @@
 
 /**
  * Specs for the R3 runtime bootstrap (docs/ARCHITECTURE.md §12.4 / §12.6 / §12.8). These exercise the parts
- * that do NOT require a live UGameInstance + sidecar:
+ * that do NOT require a live sidecar:
  *  - the §12.8 #5 loopback-host policy (IsLoopbackHost), the pure gate the host-rejection branch uses;
  *  - the §12.8 #4 kill-switch and §12.8 #5 host rejection through Connect() on a bare (un-Initialized)
  *    subsystem object — those two gates run BEFORE the listener-armed gate, so a NewObject suffices to
@@ -27,6 +27,7 @@
  *    holds even for a fully-defaulted project — kill switch off → Connect false);
  *  - the §12.6 world-provider stack: the latest owner's resolver answers, and clearing it returns to the
  *    previous owner's (an editor -> PIE -> editor handoff).
+ *  - two initialized game instances side by side, as PIE with several players has them (issue #509).
  *
  * The live sidecar connect → server → ping wire path is the live-e2e / PIE runbook (test.md Suite 7), not
  * unit-asserted here (no headless sidecar+server harness in a dev checkout).
