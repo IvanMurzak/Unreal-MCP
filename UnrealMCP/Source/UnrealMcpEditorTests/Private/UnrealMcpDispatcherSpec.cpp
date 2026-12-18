@@ -294,6 +294,31 @@ void FUnrealMcpDispatcherSpec::Define()
 			TestEqual(TEXT("ran once"), Runs, 1);
 		});
 
+		// DEV-593: an owner that goes away (the runtime subsystem when Play In Editor stops) ends its own waiting calls,
+		// and only those: another dispatcher's call (the editor's, another PIE player's) keeps waiting.
+		It("ends only its own waiting calls (EndWaitingCalls)", [this]()
+		{
+			FUnrealMcpGameThreadDispatcher Leaving;
+			FUnrealMcpGameThreadDispatcher Staying;
+			const auto Waiting = [](const FUnrealMcpToolCall&) { return FUnrealMcpToolResult::RetryLater(TEXT("waiting")); };
+			FUnrealMcpToolCall StayingCall;
+			StayingCall.CancelRequested = MakeShared<FThreadSafeBool, ESPMode::ThreadSafe>(false);
+			TFuture<FUnrealMcpToolResult> Ends = Leaving.Dispatch(FUnrealMcpToolCall(), Waiting, FTimespan::FromSeconds(30));
+			TFuture<FUnrealMcpToolResult> Stays = Staying.Dispatch(StayingCall, Waiting, FTimespan::FromSeconds(30));
+
+			TestTrue(TEXT("ended its call"), Leaving.EndWaitingCalls(TEXT("The bridge shut down.")) >= 1);
+			if (!TestTrue(TEXT("its call completed now"), Ends.IsReady()))
+				return;
+			const FUnrealMcpToolResult Result = Ends.Get();
+			TestFalse(TEXT("error"), Result.bSuccess);
+			TestTrue(TEXT("with the reason"), Result.Message.StartsWith(TEXT("The bridge shut down.")));
+			TestFalse(TEXT("the other dispatcher's call still waits"), Stays.IsReady());
+			TestFalse(TEXT("and is not cancelled"), StayingCall.IsCancelled());
+
+			TestTrue(TEXT("the other one ends its own"), Staying.EndWaitingCalls(TEXT("done")) >= 1);
+			TestTrue(TEXT("now completed"), Stays.IsReady());
+		});
+
 		// HandleToolCancel flips the shared cancel flag that the bridge stores; assert FUnrealMcpToolCall
 		// observes that flip (and stays false with no flag / a clear flag).
 		It("reflects the shared cancel flag through IsCancelled()", [this]()

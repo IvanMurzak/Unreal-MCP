@@ -37,4 +37,11 @@ public:
 	 * game thread that cannot reach them (a modal dialog waits for a person). Any thread. Returns how many it ended.
 	 */
 	static int32 FailWaitingCalls(const FString& Reason);
+
+	/**
+	 * FailWaitingCalls for the calls this dispatcher posted only. For an owner that is going away (the runtime subsystem
+	 * when Play In Editor stops, the editor at exit): it runs on the game thread, so a queued call cannot run while it
+	 * waits, and a call still queued after the owner freed its bridge and registry would run on freed memory. Any thread.
+	 */
+	int32 EndWaitingCalls(const FString& Reason);
 };
