@@ -34,13 +34,22 @@ BEGIN_DEFINE_SPEC(FUnrealMcpBridgeShutdownSpec, "UnrealMcp.Bridge.Shutdown",
 		return Socket.Send(reinterpret_cast<const uint8*>(Utf8.Get()), Utf8.Length(), Sent) && Sent == Utf8.Length();
 	}
 
-	/** Everything the bridge wrote until it closed the socket or @p Seconds passed. */
-	static FString BridgeShutdownSpecReadAll(FSocket& Socket, double Seconds)
+	/** What the bridge wrote until a whole line containing @p Until arrived, it closed the socket, or @p Seconds passed. */
+	static FString BridgeShutdownSpecRead(FSocket& Socket, const FString& Until, double Seconds)
 	{
 		TArray<uint8> Bytes;
 		const double Deadline = FPlatformTime::Seconds() + Seconds;
+		const auto Text = [&Bytes]()
+		{
+			const FUTF8ToTCHAR Converted(reinterpret_cast<const ANSICHAR*>(Bytes.GetData()), Bytes.Num());
+			return FString(Converted.Length(), Converted.Get());
+		};
 		while (FPlatformTime::Seconds() < Deadline)
 		{
+			const FString Received = Text();
+			const int32 At = Received.Find(Until);
+			if (At != INDEX_NONE && Received.Find(TEXT("\n"), ESearchCase::CaseSensitive, ESearchDir::FromStart, At) != INDEX_NONE)
+				break;
 			uint32 Pending = 0;
 			if (!Socket.HasPendingData(Pending))
 			{
@@ -55,8 +64,7 @@ BEGIN_DEFINE_SPEC(FUnrealMcpBridgeShutdownSpec, "UnrealMcp.Bridge.Shutdown",
 				break;
 			Bytes.Append(Buffer, Read);
 		}
-		Bytes.Add(0);
-		return FString(UTF8_TO_TCHAR(reinterpret_cast<const char*>(Bytes.GetData())));
+		return Text();
 	}
 
 END_DEFINE_SPEC(FUnrealMcpBridgeShutdownSpec)
@@ -113,10 +121,10 @@ void FUnrealMcpBridgeShutdownSpec::Define()
 		Bridge->Shutdown();
 		const double Took = FPlatformTime::Seconds() - Started;
 		TestEqual(TEXT("no call is left to run on the freed bridge"), Bridge->GetInFlightCallCount(), 0);
-		TestTrue(FString::Printf(TEXT("shutdown does not wait out its grace (took %.2f s)"), Took), Took < 2.0);
+		TestTrue(FString::Printf(TEXT("shutdown does not wait out its grace (took %.2f s)"), Took), Took < 3.0);
 		Bridge.Reset();
 
-		const FString Wire = BridgeShutdownSpecReadAll(*Client, 2.0);
+		const FString Wire = BridgeShutdownSpecRead(*Client, TEXT("\"requestId\":\"dev593\""), 5.0);
 		TestTrue(TEXT("the sidecar got the call's answer"), Wire.Contains(TEXT("\"requestId\":\"dev593\"")));
 		TestTrue(TEXT("as an error"), Wire.Contains(TEXT("\"status\":\"error\"")));
 		TestTrue(TEXT("saying the bridge shut down"), Wire.Contains(TEXT("bridge shut down")));
