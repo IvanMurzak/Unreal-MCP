@@ -1317,10 +1317,13 @@ void FUnrealMcpBridgeServer::Shutdown()
 
 	// Drain in-flight dispatched calls before returning (the runtime frees this server, the dispatcher and
 	// the registry right after Shutdown()): each .Next continuation captures `this` and each body captures
-	// the registry, so a call still in flight would fire on freed objects. Cancel cooperatively, then wait
-	// a bounded grace for the in-flight counter to reach zero. (The only core tool today is `ping`, which
-	// drains in microseconds; the bound guarantees we never hang the editor on a misbehaving tool.)
+	// the registry, so a call still in flight would fire on freed objects. Cancel cooperatively, end the calls
+	// that still wait for the game thread, then wait a bounded grace for the in-flight counter to reach zero.
+	// Shutdown runs on the game thread (the runtime subsystem's Deinitialize when Play In Editor stops, the editor
+	// at exit), so a queued call cannot run during the wait: before it was ended here, it outlived the grace and
+	// later ran its continuation on this freed server (DEV-593). Ending it answers the sidecar now, with an error.
 	CancelAllInFlight();
+	Dispatcher.EndWaitingCalls(TEXT("The plugin's MCP bridge shut down (Play In Editor stopped, the game closed or the editor exited) before the call finished."));
 	DrainInFlightCalls(FTimespan::FromSeconds(5));
 
 	CloseActiveConnection();

@@ -81,13 +81,13 @@ namespace
 			return *Instance;
 		}
 
-		/** Complete @p State with a timeout error (and set @p CancelFlag) unless it completes first. */
-		void Watch(const TSharedRef<FDispatchState, ESPMode::ThreadSafe>& State,
+		/** Complete @p State with a timeout error (and set @p CancelFlag) unless it completes first. @p Owner: the dispatcher that posted it. */
+		void Watch(const FUnrealMcpGameThreadDispatcher* Owner, const TSharedRef<FDispatchState, ESPMode::ThreadSafe>& State,
 			TSharedPtr<const FThreadSafeBool, ESPMode::ThreadSafe> CancelFlag, uint32 TimeoutMs)
 		{
 			{
 				FScopeLock Lock(&Mutex);
-				Entries.Add({ FPlatformTime::Seconds() + TimeoutMs / 1000.0, TimeoutMs, State, MoveTemp(CancelFlag) });
+				Entries.Add({ FPlatformTime::Seconds() + TimeoutMs / 1000.0, TimeoutMs, Owner, State, MoveTemp(CancelFlag) });
 			}
 			Wake->Trigger();
 		}
@@ -126,18 +126,24 @@ namespace
 			return 0;
 		}
 
-		/** End every call still waiting (queued or running) now, as an early timeout would; returns how many. */
-		int32 FailAll(const FString& Reason)
+		/**
+		 * End every call still waiting (queued or running) now, as an early timeout would; returns how many. @p Owner:
+		 * only the calls that dispatcher posted (null: every call).
+		 */
+		int32 FailAll(const FString& Reason, const FUnrealMcpGameThreadDispatcher* Owner = nullptr)
 		{
 			TArray<FEntry> Ended;
 			{
 				FScopeLock Lock(&Mutex);
-				for (FEntry& Entry : Entries)
+				for (int32 Index = Entries.Num() - 1; Index >= 0; --Index)
 				{
+					FEntry& Entry = Entries[Index];
+					if (Owner != nullptr && Entry.Owner != Owner)
+						continue;
 					if (!Entry.State->bCompleted)
 						Ended.Add(MoveTemp(Entry));
+					Entries.RemoveAtSwap(Index);
 				}
-				Entries.Reset();
 			}
 			// Outside the lock, as Run does: completing runs the bridge's continuation on this thread.
 			for (FEntry& Entry : Ended)
@@ -153,6 +159,8 @@ namespace
 		{
 			double Deadline;
 			uint32 TimeoutMs;
+			/** Identity only, never dereferenced: the dispatcher may be gone by the time the call ends. */
+			const FUnrealMcpGameThreadDispatcher* Owner;
 			TSharedRef<FDispatchState, ESPMode::ThreadSafe> State;
 			TSharedPtr<const FThreadSafeBool, ESPMode::ThreadSafe> CancelFlag;
 
@@ -335,12 +343,12 @@ TFuture<FUnrealMcpToolResult> FUnrealMcpGameThreadDispatcher::Dispatch(
 	{
 		Job->Run();
 		if (!State->bCompleted) // the body asked to retry on a later tick
-			FUnrealMcpDispatchWatchdog::Get().Watch(State, CancelFlag, TimeoutMs);
+			FUnrealMcpDispatchWatchdog::Get().Watch(this, State, CancelFlag, TimeoutMs);
 		return Future;
 	}
 
 	// Arm the deadline before posting so a body that finishes instantly is simply pruned by the watchdog.
-	FUnrealMcpDispatchWatchdog::Get().Watch(State, CancelFlag, TimeoutMs);
+	FUnrealMcpDispatchWatchdog::Get().Watch(this, State, CancelFlag, TimeoutMs);
 	Job->Schedule();
 	return Future;
 }
@@ -348,4 +356,9 @@ TFuture<FUnrealMcpToolResult> FUnrealMcpGameThreadDispatcher::Dispatch(
 int32 FUnrealMcpGameThreadDispatcher::FailWaitingCalls(const FString& Reason)
 {
 	return FUnrealMcpDispatchWatchdog::Get().FailAll(Reason);
+}
+
+int32 FUnrealMcpGameThreadDispatcher::EndWaitingCalls(const FString& Reason)
+{
+	return FUnrealMcpDispatchWatchdog::Get().FailAll(Reason, this);
 }

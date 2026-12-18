@@ -48,6 +48,7 @@ public class UnrealMcpEditorTests : ModuleRules
 			"RHI",             // GUsingNullRHI: whether the play spec can save frames
 			"ImageCore",      // FImage: the screenshot exposure spec decodes the captured PNGs (DEV-269)
 			"CinematicCamera", // ACineCameraActor: the screenshot exposure spec captures from one (DEV-269)
+			"Sockets",         // the bridge shutdown spec talks to the bridge over loopback as the sidecar does (DEV-593)
 		});
 
 		// Reach BOTH modules' PRIVATE headers so the Automation specs can drive their internals directly.

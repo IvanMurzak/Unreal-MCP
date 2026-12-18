@@ -655,6 +655,11 @@ Godot's `GodotMainThread`:
   `Accessibility.Enable=1`, and even on, a modal window reports no children. A timeout or such an
   early end says whether the body had started (outcome unknown) or never ran, and when the game thread has not
   finished a frame for 5 s or more.
+- **Owner going away:** the bridge's `Shutdown` runs on the game thread (the runtime subsystem's `Deinitialize` when
+  Play In Editor stops or the game closes; the editor at exit), so a call still queued for the game thread cannot run
+  while it drains. It ends its own dispatcher's waiting calls first (`EndWaitingCalls`, scoped to one dispatcher, unlike
+  the process-wide `FailWaitingCalls`): the sidecar gets an error answer at once, and no queued call runs later on the
+  freed bridge and registry (DEV-593).
 - **Not ready yet:** a handler may return `FUnrealMcpToolResult::RetryLater(reason)`; the dispatcher runs it
   again on a later tick (core ticker, ~100 ms) until it returns a result or the call times out, never
   blocking the game thread. `python-exec` uses it while Python finishes starting on a fresh editor
