@@ -21,7 +21,7 @@ import {
 import {
   corePluginNeedsBuild,
   isDesktopBuildPlatform,
-  projectHasEditorBinaries,
+  lastBuildOpens,
   projectHasNativeCode,
   resolveDesktopBuildStep,
   runUnrealBuildStep,
@@ -290,7 +290,7 @@ export async function maybeBuildBeforeOpen(
       message: `Build succeeded for ${step.editorTarget}`,
     });
   } catch (err: unknown) {
-    const lastGood = projectHasEditorBinaries(opts.projectDir, hostPlatform)
+    const lastGood = lastBuildOpens(opts.projectDir, opts.engineRoot, hostPlatform)
       ? '\nThe editor can still open on the last successful build (for example to fix the code with the MCP tools): run again with --no-build.'
       : '';
     throw new PreLaunchBuildError(`Pre-launch build failed: ${asError(err).message}${lastGood}`);

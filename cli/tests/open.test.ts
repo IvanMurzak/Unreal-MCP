@@ -397,26 +397,33 @@ describe('openProject', () => {
     }
   });
 
-  it('suggests --no-build when a failed build leaves earlier editor binaries to open on', async () => {
+  it.skipIf(!expectsDesktopBuild)('suggests --no-build after a failed build only when the last one opens on this engine', async () => {
     const dir = tmp();
     writeUProject(dir, 'MyGame', '5.7');
     writeNativeSourceLayout(dir, 'MyGame');
-    const folder = process.platform === 'win32' ? 'Win64' : process.platform === 'darwin' ? 'Mac' : 'Linux';
-    fs.mkdirSync(path.join(dir, 'Binaries', folder), { recursive: true });
-    fs.writeFileSync(path.join(dir, 'Binaries', folder, 'UnrealEditor.modules'), '{}');
-    const r = await openProject({
-      projectDir: dir,
-      autoDismissStartupDialogs: false,
-      enginesImpl: () => [fakeEngine('5.7')],
-      buildImpl: async () => {
-        throw new Error('compile broke');
-      },
-      spawnImpl: () => ({ pid: 35 }),
-    });
-    if (expectsDesktopBuild) {
-      expect(r.kind).toBe('failure');
-      if (r.kind === 'failure') expect(r.errorMessage).toContain('run again with --no-build');
-    }
+    const engine = fakeEngine('5.7');
+    const { platformDir } = currentPlatformBinaryLayout();
+    const writeModules = (root: string) => {
+      fs.mkdirSync(path.join(root, 'Binaries', platformDir), { recursive: true });
+      fs.writeFileSync(path.join(root, 'Binaries', platformDir, 'UnrealEditor.modules'), '{"BuildId":"47537391"}');
+    };
+    const failure = async () => {
+      const r = await openProject({
+        projectDir: dir,
+        autoDismissStartupDialogs: false,
+        enginesImpl: () => [engine],
+        buildImpl: async () => {
+          throw new Error('compile broke');
+        },
+        spawnImpl: () => ({ pid: 35 }),
+      });
+      return r.kind === 'failure' ? r.errorMessage : undefined;
+    };
+    writeModules(path.join(engine.installLocation, 'Engine'));
+    writeModules(dir);
+    expect(await failure()).toBe('Pre-launch build failed: compile broke');
+    writeModules(path.join(dir, 'Plugins', 'UnrealMCP'));
+    expect(await failure()).toContain('run again with --no-build');
   });
 
   it('warns that connection options are ignored under --no-connect', async () => {
