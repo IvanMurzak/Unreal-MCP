@@ -27,7 +27,7 @@ import { discoverEngine } from './engine.js';
 import { awaitingInputMessage, publishedDialogs } from './editor-dialogs.js';
 import { cachedZenHolder, editorsWritingProjectLog, zenPortConflictOfProject, ZEN_CONFLICT_LEAD, type ZenConflictOptions, type ZenPortHolder } from './editor-zen.js';
 import { editorLogPath } from './editor-modal.js';
-import { listProcesses, selectEditorProcesses, type RunningProcess } from './close.js';
+import { listProcesses, selectOpenEditors, type RunningProcess } from './close.js';
 import { buildOpenEnv, maybeBuildBeforeOpen } from './open.js';
 import { runSystemTool } from './run-tool.js';
 import { resolveConnection, resolveCustomHostUrl, stripTrailingSlash } from '../utils/config.js';
@@ -180,7 +180,7 @@ export function createUnrealSession(options: UnrealSessionOptions): EditorSessio
     const project = readUProject(root);
     if (project === null) return false;
     // The listing may be a few seconds old: skip an editor that quit since.
-    const live = selectEditorProcesses(listEditors(), project.projectDir, project.uprojectPath).find((p) => ops.isAlive(p.pid));
+    const live = selectOpenEditors(listEditors(), project.projectDir, project.uprojectPath).find((p) => ops.isAlive(p.pid));
     return live?.pid ?? false;
   };
 

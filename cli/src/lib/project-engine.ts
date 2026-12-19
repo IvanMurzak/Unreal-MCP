@@ -5,7 +5,7 @@ import * as fs from 'fs';
 import * as path from 'path';
 import { platform } from 'os';
 import { discoverEngine } from './engine.js';
-import { listProcesses, selectEditorProcesses, type RunningProcess } from './close.js';
+import { describeUnrealProcess, listProcesses, selectEditorProcesses, unrealProcessKind, type RunningProcess } from './close.js';
 import { readUProject, type UProjectInfo } from '../utils/project.js';
 
 export interface ProjectEngine {
@@ -96,26 +96,24 @@ export async function prepareStandaloneRun(
     const reason = err instanceof ProjectEngineError && err.kind === 'project' ? 'not-found' : 'unreachable';
     return { reason, message: err instanceof Error ? err.message : String(err) };
   }
-  let editorPids = runningProjectEditors(resolved.project, options.listProcessesImpl);
+  const projectProcesses = () => selectEditorProcesses((options.listProcessesImpl ?? listProcesses)(), resolved.project.projectDir, resolved.project.uprojectPath);
+  let holders = projectProcesses();
   let closedOwnedPid: number | undefined;
-  const owned = editorPids.length > 0 ? options.ownedEditorPid?.(resolved.project.projectDir) : undefined;
+  const owned = holders.length > 0 ? options.ownedEditorPid?.(resolved.project.projectDir) : undefined;
   // Only when ours is the only one: with the user's editor open too, the run fails anyway.
-  if (owned !== undefined && editorPids.every((pid) => pid === owned) && options.closeOwnedEditor) {
+  if (owned !== undefined && holders.every((p) => p.pid === owned) && options.closeOwnedEditor) {
     closedOwnedPid = await options.closeOwnedEditor(resolved.project.projectDir);
-    if (closedOwnedPid !== undefined) editorPids = runningProjectEditors(resolved.project, options.listProcessesImpl);
+    if (closedOwnedPid !== undefined) holders = projectProcesses();
   }
+  const editorPids = holders.map((p) => p.pid);
   if (editorPids.length === 0) return closedOwnedPid === undefined ? resolved : { ...resolved, closedOwnedPid };
+  // The project's running game or a commandlet holds the same compiled modules, but `close` ends only an editor.
+  if (!holders.some((p) => unrealProcessKind(p.commandLine) === 'editor')) {
+    return { reason: 'project-open', message: `${holders.map(describeUnrealProcess).join(', ').replace(/^./, (c) => c.toUpperCase())} uses ${resolved.project.projectName}: ${why}. Close it first.`, editorPids };
+  }
   return {
     reason: 'project-open',
     message: `An Unreal Editor has ${resolved.project.projectName} open (pid ${editorPids.join(', ')}): ${why}. ${PROJECT_OPEN_HINT}`,
     editorPids,
   };
-}
-
-/** The pids of running Unreal Editors that have `project` open (the user's GUI, a CLI session or a commandlet). */
-export function runningProjectEditors(
-  project: UProjectInfo,
-  listProcessesImpl: () => RunningProcess[] = () => listProcesses(),
-): number[] {
-  return selectEditorProcesses(listProcessesImpl(), project.projectDir, project.uprojectPath).map((p) => p.pid);
 }

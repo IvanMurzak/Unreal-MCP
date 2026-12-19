@@ -5,7 +5,7 @@
 
 import * as fs from 'fs';
 import * as path from 'path';
-import { listProcesses, selectEditorProcesses, type RunningProcess } from './close.js';
+import { describeUnrealProcess, listProcesses, selectEditorProcesses, unrealProcessKind, type RunningProcess } from './close.js';
 import { compareSemver, installExtension, newestReleaseForEngine, projectEngineVersion, releaseGates } from './install-extension.js';
 import { installPlugin } from './install-plugin.js';
 import { cleanPluginBuildCache } from './clean-plugin.js';
@@ -169,7 +169,7 @@ export async function update(opts: UpdateOptions): Promise<UpdateResult> {
     // Replacing files under a running editor can leave it with half-loaded modules.
     if (needsUpdate || extensions.some((extension) => extension.status !== 'current')) {
       const running = runningEditors(projectDir, opts);
-      if (running) throw new Error(`Close the Unreal Editor first (PID ${running}): it has this project open.`);
+      if (running) throw new Error(`Close ${describeUnrealProcess(running)} first: it has this project open.`);
     }
 
     if (!needsUpdate) {
@@ -248,11 +248,13 @@ export async function update(opts: UpdateOptions): Promise<UpdateResult> {
   }
 }
 
-function runningEditors(projectDir: string, opts: UpdateOptions): number | null {
+/** What holds the plugin's files: the project's editor first, else its game or a commandlet. */
+function runningEditors(projectDir: string, opts: UpdateOptions): RunningProcess | null {
   const uprojectPath = findUProjectFile(projectDir);
   if (uprojectPath === null) return null;
   const processes = (opts.listProcessesImpl ?? listProcesses)();
-  return selectEditorProcesses(processes, projectDir, uprojectPath)[0]?.pid ?? null;
+  const holders = selectEditorProcesses(processes, projectDir, uprojectPath);
+  return holders.find((p) => unrealProcessKind(p.commandLine) === 'editor') ?? holders[0] ?? null;
 }
 
 /**

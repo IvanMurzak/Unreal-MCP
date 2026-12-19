@@ -1,6 +1,6 @@
 import { describe, it, expect, afterEach } from 'vitest';
 import * as path from 'path';
-import { close, selectEditorProcesses, type RunningProcess } from '../src/lib/close.js';
+import { close, describeUnrealProcess, selectEditorProcesses, selectOpenEditors, unrealProcessKind, type RunningProcess } from '../src/lib/close.js';
 import { makeTempDir, rmTempDir, writeUProject } from './helpers.js';
 
 const dirs: string[] = [];
@@ -41,7 +41,40 @@ describe('selectEditorProcesses', () => {
   });
 });
 
+describe('what an UnrealEditor process is', () => {
+  it('tells the editor from the project game and a commandlet, whatever the path holds', () => {
+    const linux = '/opt/UE/Engine/Binaries/Linux/UnrealEditor', mac = '/Users/Shared/Epic Games/UE_5.7/Engine/Binaries/Mac/UnrealEditor.app/Contents/MacOS/UnrealEditor';
+    expect(unrealProcessKind(`${linux} /p/P.uproject`)).toBe('editor');
+    expect(unrealProcessKind(`${linux} /p/P.uproject -RenderOffscreen -unattended -notraceserver`)).toBe('editor');
+    expect(unrealProcessKind(`${mac} /p/P.uproject -game -windowed`)).toBe('game');
+    expect(unrealProcessKind(`${linux} /p/P.uproject -server -log`)).toBe('game');
+    expect(unrealProcessKind(`${linux} /p/P.uproject -run=cook`)).toBe('commandlet');
+    expect(unrealProcessKind(`${linux}-Cmd /p/P.uproject -ExecCmds=Automation`)).toBe('commandlet');
+    expect(unrealProcessKind('"C:\\UE\\UnrealEditor-Cmd.exe" "D:\\p\\P.uproject"')).toBe('commandlet');
+    expect(unrealProcessKind('"C:\\UE\\UnrealEditor.exe" "D:\\My -game stuff\\P.uproject"')).toBe('editor');
+  });
+
+  it('every process of the project is selected for a file change, only its editors as open', () => {
+    const procs: RunningProcess[] = [{ pid: 1, commandLine: '/opt/UnrealEditor /work/G/G.uproject -game' }, { pid: 2, commandLine: '/opt/UnrealEditor /work/G/G.uproject' }];
+    expect(selectEditorProcesses(procs, '/work/G', '/work/G/G.uproject').map((p) => p.pid)).toEqual([1, 2]);
+    expect(selectOpenEditors(procs, '/work/G', '/work/G/G.uproject').map((p) => p.pid)).toEqual([2]);
+    expect(describeUnrealProcess(procs[0]!)).toBe("the project's running game (PID 1)");
+  });
+});
+
 describe('close', () => {
+  it('never ends the running game of the project', async () => {
+    const dir = tmp();
+    writeUProject(dir, 'MyGame', '5.7');
+    const uproject = path.join(dir, 'MyGame.uproject');
+    const killed: number[] = [];
+    const game = { pid: 98, commandLine: `UnrealEditor.exe "${uproject}" -game` };
+    const run = (processes: RunningProcess[]) => close({ projectDir: dir, listProcessesImpl: () => processes, killImpl: (pid) => killed.push(pid) });
+    expect(await run([game])).toMatchObject({ kind: 'success', wasRunning: false });
+    expect(await run([game, { pid: 99, commandLine: `UnrealEditor.exe "${uproject}"` }])).toMatchObject({ terminated: [99] });
+    expect(killed).toEqual([99]);
+  });
+
   it('terminates matched editor processes via injected kill', async () => {
     const dir = tmp();
     writeUProject(dir, 'MyGame', '5.7');

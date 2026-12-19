@@ -45,9 +45,11 @@ export interface CloseFailure {
 export type CloseResult = CloseSuccess | CloseFailure;
 
 /**
- * Select the editor processes whose command line references both the
- * `.uproject` (or its directory) AND an `UnrealEditor` binary. Pure —
- * exported for tests.
+ * Select EVERY `UnrealEditor` process whose command line references the
+ * `.uproject` (or its directory): the editor, and also a game (`-game`,
+ * `-server`) or a commandlet of the project, which run the same binary and
+ * hold the same compiled modules. Asked before those files change; what a
+ * person has open is {@link selectOpenEditors}. Pure — exported for tests.
  */
 export function selectEditorProcesses(
   processes: RunningProcess[],
@@ -65,6 +67,31 @@ export function selectEditorProcesses(
     if (fileNeedle && cmd.includes(fileNeedle)) return true;
     return containsDirBounded(cmd, dirNeedle);
   });
+}
+
+/** What an `UnrealEditor` command line runs: the editor, the project's game, or a commandlet / console run (`-Cmd`). */
+export function unrealProcessKind(commandLine: string): 'editor' | 'game' | 'commandlet' {
+  const program = /^\s*(?:"([^"]*)"|(.*?UnrealEditor\S*))/i.exec(commandLine);
+  // Without quoted paths: a project folder named "My -game stuff" is no option.
+  const args = commandLine.slice(program?.[0].length ?? 0).replace(/"[^"-][^"]*"/g, ' ');
+  if (/(?:^|\s)"?-(?:game|server)(?=["\s]|$)/i.test(args)) return 'game';
+  const executable = program?.[1] ?? program?.[2] ?? '';
+  return /UnrealEditor-Cmd(?:\.exe)?$/i.test(executable) || /(?:^|\s)"?-run=/i.test(args) ? 'commandlet' : 'editor';
+}
+
+/** The project's open EDITORS among {@link selectEditorProcesses} (a CLI session's windowless one included). */
+export function selectOpenEditors(
+  processes: RunningProcess[],
+  projectDir: string,
+  uprojectPath: string | null,
+): RunningProcess[] {
+  return selectEditorProcesses(processes, projectDir, uprojectPath).filter((p) => unrealProcessKind(p.commandLine) === 'editor');
+}
+
+/** A process that holds the project, as a message names it. */
+export function describeUnrealProcess(p: RunningProcess): string {
+  const kind = unrealProcessKind(p.commandLine);
+  return `${kind === 'editor' ? 'the Unreal Editor' : kind === 'game' ? "the project's running game" : 'the Unreal commandlet'} (PID ${p.pid})`;
 }
 
 /**
@@ -102,7 +129,8 @@ export async function close(opts: CloseOptions = {}): Promise<CloseResult> {
     emitProgress(opts.onProgress, { phase: 'start', message: `Closing Unreal Editor for ${projectDir}` });
 
     const processes = opts.listProcessesImpl ? opts.listProcessesImpl() : listProcesses(os);
-    const matches = selectEditorProcesses(processes, projectDir, uprojectPath);
+    // Never the project's running game or a cook: closing the editor must not end them.
+    const matches = selectOpenEditors(processes, projectDir, uprojectPath);
 
     if (matches.length === 0) {
       emitProgress(opts.onProgress, { phase: 'done', message: 'No running editor matched this project.' });
