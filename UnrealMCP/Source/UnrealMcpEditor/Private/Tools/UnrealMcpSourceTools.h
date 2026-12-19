@@ -63,7 +63,7 @@ namespace UnrealMcpSourceTools
 	UNREALMCPEDITOR_API void ParseDiagnostics(const FString& BuildOutput, TArray<FSourceDiagnostic>& OutDiagnostics);
 
 	/**
-	 * Whether this UBT run compiled the code: it succeeded, a compiler reported errors, or it got as far as linking. Otherwise
+	 * Whether this UBT run compiled the code: it succeeded, the compiler (or UnrealHeaderTool) reported errors, or it got as far as linking. Otherwise
 	 * (UBT did not start, refused the build, or failed before the compiler) zero errors does not mean clean code.
 	 */
 	UNREALMCPEDITOR_API bool UbtCompiled(int32 ReturnCode, int32 ErrorCount, const FString& Output);

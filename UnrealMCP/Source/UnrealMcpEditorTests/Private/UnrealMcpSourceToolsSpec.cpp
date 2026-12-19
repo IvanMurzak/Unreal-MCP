@@ -260,10 +260,13 @@ void FUnrealMcpSourceToolsSpec::Define()
 			TestTrue(TEXT("only the link failed"), UbtCompiled(6, 0, TEXT("LINK : fatal error LNK1104: cannot open file 'UnrealEditor-Game.dll'\n")));
 
 			const FString Text = UnrealMcpSourceTools::DescribeUbtResult(TEXT("GameEditor"), 0, 0, -2147450749, 0.04, NoDotnet);
-			TestTrue(*FString::Printf(TEXT("the cause, and that nothing was compiled (%s)"), *Text), Text.Contains(TEXT("UBT: You must install .NET"))
-				&& Text.Contains(TEXT("NOT compiled")) && Text.Contains(TEXT("UE_USE_SYSTEM_DOTNET")));
-			TestTrue(TEXT("a wrong target is named"), UnrealMcpSourceTools::DescribeUbtResult(TEXT("Nope"), 0, 0, 8, 0.6,
-				TEXT("Couldn't find target rules file for target 'Nope' in rules assembly\nResult: Failed (RulesError)\n")).Contains(TEXT("UBT: Couldn't find target rules file for target 'Nope'")));
+			TestTrue(*FString::Printf(TEXT("the cause, and not clean (%s)"), *Text), Text.Contains(TEXT("UBT: You must install .NET"))
+				&& Text.Contains(TEXT("NOT proven clean")) && Text.Contains(TEXT("UE_USE_SYSTEM_DOTNET")));
+			const FString Module = UnrealMcpSourceTools::DescribeUbtResult(TEXT("GameEditor"), 0, 0, 8, 0.6,
+				TEXT("Log file: C:\\P\\Log.txt\nCreating makefile for GameEditor\nCould not find definition for module 'Nope', (referenced via Game.Build.cs)\n")
+				TEXT("   at UnrealBuildTool.X()\n\nResult: Failed (RulesError)\nTotal execution time: 0.52 seconds\n"));
+			TestTrue(*FString::Printf(TEXT("UBT's own exception is the cause (%s)"), *Module),
+				Module.Contains(TEXT("| Could not find definition for module 'Nope', (referenced via Game.Build.cs) UBT failed")));
 		});
 
 		It("runs UBT on the newest .NET the engine ships, unless the user chose the system's", [this]()

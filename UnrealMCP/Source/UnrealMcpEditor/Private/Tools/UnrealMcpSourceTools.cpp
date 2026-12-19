@@ -74,6 +74,7 @@ namespace UnrealMcpSourceTools
 	{
 		// UBT links only what compiled, so a link error (the running editor locks its DLL) still proves a compile.
 		return ReturnCode == 0 || ErrorCount > 0 || Output.Contains(TEXT("error LNK"), ESearchCase::CaseSensitive)
+			|| Output.Contains(TEXT("lld-link: error"), ESearchCase::CaseSensitive)
 			|| Output.Contains(TEXT("linker command failed"), ESearchCase::CaseSensitive);
 	}
 
@@ -106,8 +107,7 @@ namespace UnrealMcpSourceTools
 		TArray<FString> Lines;
 		Output.ParseIntoArrayLines(Lines);
 		const TCHAR* const DotnetMissing = TEXT(".NET to run this application"); // "You must install [or update] .NET ..."
-		const TCHAR* const Telling[] = { TEXT("Unable to build"), DotnetMissing, TEXT("fatal error"), TEXT(": error LNK"), TEXT(": error"), TEXT("ERROR:"), TEXT("Couldn't find target rules"),
-			TEXT("Result: Failed") };
+		const TCHAR* const Telling[] = { TEXT("Unable to build"), DotnetMissing, TEXT("fatal error"), TEXT(": error LNK"), TEXT(": error"), TEXT("ERROR:") };
 		FString Reason;
 		for (const TCHAR* Pattern : Telling)
 		{
@@ -123,6 +123,20 @@ namespace UnrealMcpSourceTools
 			if (!Reason.IsEmpty())
 				break;
 		}
+		if (Reason.IsEmpty())
+		{
+			// UBT prints its own exceptions (a wrong target, an unknown module in a Build.cs, no toolchain) without a marker: the
+			// last lines before its closing ones say why.
+			TArray<FString> Last;
+			for (int32 Index = Lines.Num() - 1; Index >= 0 && Last.Num() < 4; --Index)
+			{
+				const FString Line = Lines[Index].TrimStartAndEnd();
+				if (!Line.IsEmpty() && !Line.StartsWith(TEXT("Result: ")) && !Line.StartsWith(TEXT("Total ")) && !Line.StartsWith(TEXT("Log file: "))
+					&& !Line.StartsWith(TEXT("at "))) // a stack frame
+					Last.Insert(Line.Left(300), 0);
+			}
+			Reason = FString::Join(Last, TEXT(" | "));
+		}
 		if (!Reason.IsEmpty())
 			Text += FString::Printf(TEXT(" UBT: %s"), *Reason);
 		// What a failed build in a running editor means for the code the agent waits for.
@@ -136,7 +150,7 @@ namespace UnrealMcpSourceTools
 				"(a Blueprint is live after blueprint-compile). ") + SourceRestartAdvice(Target);
 		else if (!UbtCompiled(ReturnCode, ErrorCount, Output))
 		{
-			Text += TEXT(" The code was NOT compiled, so this says nothing about its errors.");
+			Text += TEXT(" UBT failed without a compiler error, so the code is NOT proven clean.");
 			if (Reason.Contains(DotnetMissing))
 				Text += TEXT(" UnrealBuildTool did not start: it found no .NET it can run on. Use the engine's own (unset UE_USE_SYSTEM_DOTNET; "
 					"if it is not set, verify the engine installation in the Epic Games Launcher).");
@@ -987,7 +1001,7 @@ namespace UnrealMcpSourceTools
 			                  "UFUNCTION declarations (headers changed since the editor started) cannot go live in a running editor: Live "
 			                  "Coding is then skipped unless 'useLiveCoding':true is passed explicitly, and the result has "
 			                  "'restartRequired':true, 'reflectionChanges' (the headers) and how to rebuild and restart the editor; "
-			                  "'compiled':false means UBT stopped before compiling (it did not start, or Live Coding is active): the code was not checked."))
+			                  "'compiled':false means UBT failed before or without compiling (it did not start, a wrong target or Build.cs, Live Coding is active): the code was not checked."))
 			.ParamString(TEXT("target"), TEXT("Build target name. Default '<Project>Editor'."))
 			.ParamString(TEXT("configuration"), TEXT("Build configuration. Default 'Development'."))
 			.ParamString(TEXT("platform"), TEXT("Build platform. Default the host platform (e.g. 'Win64')."))
