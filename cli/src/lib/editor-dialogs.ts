@@ -14,7 +14,7 @@ import { randomUUID } from 'crypto';
 import * as fs from 'fs';
 import * as path from 'path';
 import { isProcessAlive, writeFileAtomicSync } from '@baizor/gamedev-cli-core';
-import { listProcesses, selectEditorProcesses, type RunningProcess } from './close.js';
+import { listProcesses, selectEditorProcesses, selectOpenEditors, type RunningProcess } from './close.js';
 import { FAILURE, type FailureKind } from '../utils/output.js';
 import { readUProject, type UProjectInfo } from '../utils/project.js';
 
@@ -261,7 +261,7 @@ export function findProjectDialogs(
 ): { project: UProjectInfo; pids: number[]; dialogs: EditorDialog[] } | undefined {
   const project = readUProject(path.resolve(projectDir));
   if (!project) return undefined;
-  const editors = selectEditorProcesses((deps.listProcessesImpl ?? listProcesses)(), project.projectDir, project.uprojectPath);
+  const editors = selectOpenEditors((deps.listProcessesImpl ?? listProcesses)(), project.projectDir, project.uprojectPath);
   const pids = editors.map((p) => p.pid);
   return { project, pids, dialogs: listEditorDialogs(project.projectDir, pids, deps.io) };
 }

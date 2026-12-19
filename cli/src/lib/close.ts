@@ -69,14 +69,19 @@ export function selectEditorProcesses(
   });
 }
 
-/** What an `UnrealEditor` command line runs: the editor, the project's game, or a commandlet / console run (`-Cmd`). */
+/**
+ * What an `UnrealEditor` command line runs: the editor (a CLI session's windowless one too), the project's game, or a
+ * commandlet, console (`-Cmd`) or automation-test run.
+ */
 export function unrealProcessKind(commandLine: string): 'editor' | 'game' | 'commandlet' {
   const program = /^\s*(?:"([^"]*)"|(.*?UnrealEditor\S*))/i.exec(commandLine);
-  // Without quoted paths: a project folder named "My -game stuff" is no option.
-  const args = commandLine.slice(program?.[0].length ?? 0).replace(/"[^"-][^"]*"/g, ' ');
-  if (/(?:^|\s)"?-(?:game|server)(?=["\s]|$)/i.test(args)) return 'game';
+  // A quoted argument counts as one option or none: a path may hold words that look like options ("D:\\My -game stuff",
+  // "-ExecCmds=a -game b").
+  const args = commandLine.slice(program?.[0].length ?? 0)
+    .replace(/"([^"]*)"/g, (_, text: string) => (text.startsWith('-') ? ` ${text.split(/\s/, 1)[0]} ` : ' '));
+  if (/(?:^|\s)-(?:game|server)(?=\s|$)/i.test(args)) return 'game';
   const executable = program?.[1] ?? program?.[2] ?? '';
-  return /UnrealEditor-Cmd(?:\.exe)?$/i.test(executable) || /(?:^|\s)"?-run=/i.test(args) ? 'commandlet' : 'editor';
+  return /-Cmd(?:\.exe)?$/i.test(executable) || /(?:^|\s)-(?:run=|ExecCmds=Automation\b|ReportExportPath=)/i.test(args) ? 'commandlet' : 'editor';
 }
 
 /** The project's open EDITORS among {@link selectEditorProcesses} (a CLI session's windowless one included). */

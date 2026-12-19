@@ -52,6 +52,11 @@ describe('what an UnrealEditor process is', () => {
     expect(unrealProcessKind(`${linux}-Cmd /p/P.uproject -ExecCmds=Automation`)).toBe('commandlet');
     expect(unrealProcessKind('"C:\\UE\\UnrealEditor-Cmd.exe" "D:\\p\\P.uproject"')).toBe('commandlet');
     expect(unrealProcessKind('"C:\\UE\\UnrealEditor.exe" "D:\\My -game stuff\\P.uproject"')).toBe('editor');
+    // Options quoted whole (Node quotes an argument with a space) hide nothing between them.
+    expect(unrealProcessKind('"C:\\UE\\UnrealEditor.exe" "D:\\My P\\P.uproject" "-ExecCmds=stat fps" -game "-abslog=C:\\My Logs\\x.log"')).toBe('game');
+    expect(unrealProcessKind('"C:\\UE\\UnrealEditor-Win64-DebugGame-Cmd.exe" "D:\\p\\P.uproject" -unattended')).toBe('commandlet');
+    // `test` runs the plain binary on macOS and Linux.
+    expect(unrealProcessKind(`${linux} /p/P.uproject -unattended -nullrhi -ExecCmds=Automation RunTests Project;Quit -ReportExportPath=/r`)).toBe('commandlet');
   });
 
   it('every process of the project is selected for a file change, only its editors as open', () => {

@@ -11,7 +11,7 @@ import { readSessionLease } from '@baizor/gamedev-cli-core';
 import * as fs from 'fs';
 import { platform, userInfo } from 'os';
 import { editorLogPath, readFileTail } from './editor-modal.js';
-import { selectEditorProcesses, type RunningProcess } from './close.js';
+import { selectOpenEditors, type RunningProcess } from './close.js';
 import type { UProjectInfo } from '../utils/project.js';
 
 /** The engine's own Zen port (BaseEngine.ini `[Zen.AutoLaunch] DesiredPort`). */
@@ -321,5 +321,5 @@ export function editorsWritingProjectLog(
   processes: readonly RunningProcess[],
   project: Pick<UProjectInfo, 'projectDir' | 'uprojectPath'>,
 ): RunningProcess[] {
-  return selectEditorProcesses([...processes], project.projectDir, project.uprojectPath).filter((p) => !/-abslog=/i.test(p.commandLine));
+  return selectOpenEditors([...processes], project.projectDir, project.uprojectPath).filter((p) => !/-abslog=/i.test(p.commandLine));
 }
