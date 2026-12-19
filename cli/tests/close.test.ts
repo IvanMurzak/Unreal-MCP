@@ -1,6 +1,6 @@
 import { describe, it, expect, afterEach } from 'vitest';
 import * as path from 'path';
-import { close, describeUnrealProcess, selectEditorProcesses, selectOpenEditors, unrealProcessKind, type RunningProcess } from '../src/lib/close.js';
+import { close, describeUnrealProcess, describeUse, psEnv, selectEditorProcesses, selectOpenEditors, unrealProcessKind, type RunningProcess } from '../src/lib/close.js';
 import { makeTempDir, rmTempDir, writeUProject } from './helpers.js';
 
 const dirs: string[] = [];
@@ -50,13 +50,42 @@ describe('what an UnrealEditor process is', () => {
     expect(unrealProcessKind(`${linux} /p/P.uproject -server -log`)).toBe('game');
     expect(unrealProcessKind(`${linux} /p/P.uproject -run=cook`)).toBe('commandlet');
     expect(unrealProcessKind(`${linux}-Cmd /p/P.uproject -ExecCmds=Automation`)).toBe('commandlet');
-    expect(unrealProcessKind('"C:\\UE\\UnrealEditor-Cmd.exe" "D:\\p\\P.uproject"')).toBe('commandlet');
+    expect(unrealProcessKind('"C:\\UE\\UnrealEditor-Cmd.exe" "D:\\p\\P.uproject" -run=cook')).toBe('commandlet');
     expect(unrealProcessKind('"C:\\UE\\UnrealEditor.exe" "D:\\My -game stuff\\P.uproject"')).toBe('editor');
     // Options quoted whole (Node quotes an argument with a space) hide nothing between them.
     expect(unrealProcessKind('"C:\\UE\\UnrealEditor.exe" "D:\\My P\\P.uproject" "-ExecCmds=stat fps" -game "-abslog=C:\\My Logs\\x.log"')).toBe('game');
-    expect(unrealProcessKind('"C:\\UE\\UnrealEditor-Win64-DebugGame-Cmd.exe" "D:\\p\\P.uproject" -unattended')).toBe('commandlet');
+    expect(unrealProcessKind('"C:\\UE\\UnrealEditor-Win64-DebugGame-Cmd.exe" "D:\\p\\P.uproject" -unattended "-ExecCmds=py x.py"')).toBe('commandlet');
     // `test` runs the plain binary on macOS and Linux.
     expect(unrealProcessKind(`${linux} /p/P.uproject -unattended -nullrhi -ExecCmds=Automation RunTests Project;Quit -ReportExportPath=/r`)).toBe('commandlet');
+  });
+
+  it('an automation run is one however its -ExecCmds is quoted and whatever comes before it', () => {
+    const exe = '"C:\\UE\\UnrealEditor.exe" "D:\\p\\P.uproject"';
+    expect(unrealProcessKind(`${exe} -ExecCmds="Automation RunTests X;Quit"`)).toBe('commandlet');
+    expect(unrealProcessKind(`${exe} "-ExecCmds=stat fps,Automation RunTests X;Quit" -log`)).toBe('commandlet');
+    expect(unrealProcessKind('/opt/UE/UnrealEditor /p/P.uproject -ExecCmds=stat fps, Automation RunTests X;Quit -log')).toBe('commandlet');
+    expect(unrealProcessKind(`${exe} -ExecCmds="stat fps -game"`)).toBe('editor');
+    expect(unrealProcessKind(`${exe} -ExecCmds="stat fps" -abslog="D:\\Automation RunTests\\x.log"`)).toBe('editor');
+  });
+
+  it('the console binary alone is an editor without a job', () => {
+    expect(unrealProcessKind('"C:\\UE\\UnrealEditor-Cmd.exe" "D:\\p\\P.uproject" -unattended -nullrhi')).toBe('editor');
+    expect(unrealProcessKind('"C:\\UE\\UnrealEditor-Cmd.exe" "D:\\p\\P.uproject" -ExecutePythonScript="D:\\a b.py"')).toBe('commandlet');
+  });
+
+  it('ps prints no quotes: folders with spaces, also ones whose words look like options or the program', () => {
+    expect(unrealProcessKind('/opt/UE/UnrealEditor /home/u/My -game stuff/P.uproject')).toBe('editor');
+    expect(unrealProcessKind('/opt/UE/UnrealEditor /home/u/My -run=x stuff/P.uproject -game')).toBe('game');
+    expect(unrealProcessKind('/opt/UnrealEditor 5/Engine/Binaries/Linux/UnrealEditor-Cmd /p/P.uproject -ExecCmds=py x.py')).toBe('commandlet');
+    expect(unrealProcessKind('/opt/UnrealEditor 5/Engine/Binaries/Linux/UnrealEditor /home/UnrealEditor-Cmd files/P.uproject -ExecCmds=py x.py')).toBe('editor');
+  });
+
+  it("ps runs in the user's locale when it is UTF-8, in ours otherwise", () => {
+    expect(psEnv({ LANG: 'de_DE.UTF-8' }, false)).toEqual({ LANG: 'de_DE.UTF-8' });
+    expect(psEnv({ LC_ALL: 'C', LANG: 'de_DE.UTF-8' }, false).LC_ALL).toBe('C.UTF-8');
+    expect(psEnv({ LC_CTYPE: 'UTF-8' }, false).LC_ALL).toBe('C.UTF-8'); // a Mac's value forwarded over SSH
+    expect(psEnv({ LC_CTYPE: 'UTF-8' }, true)).toEqual({ LC_CTYPE: 'UTF-8' });
+    expect(psEnv({}, true).LC_ALL).toBe('en_US.UTF-8');
   });
 
   it('every process of the project is selected for a file change, only its editors as open', () => {
@@ -64,6 +93,8 @@ describe('what an UnrealEditor process is', () => {
     expect(selectEditorProcesses(procs, '/work/G', '/work/G/G.uproject').map((p) => p.pid)).toEqual([1, 2]);
     expect(selectOpenEditors(procs, '/work/G', '/work/G/G.uproject').map((p) => p.pid)).toEqual([2]);
     expect(describeUnrealProcess(procs[0]!)).toBe("the project's running game (PID 1)");
+    expect(describeUse([procs[0]!])).toBe("the project's running game (PID 1) uses");
+    expect(describeUse([procs[1]!, procs[0]!])).toBe("the Unreal Editor (PID 2) and the project's running game (PID 1) use");
   });
 });
 

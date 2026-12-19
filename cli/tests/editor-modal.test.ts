@@ -49,7 +49,7 @@ describe('modal dialog detection', () => {
     const closed = await getStatus({ projectDir: dir, noProbe: true, listProcessesImpl: () => [], readLogTail });
     expect(closed.editor).toEqual({ running: false, pids: [] });
     // A `test` run writes its own log (-abslog): the project log is an older editor's.
-    const testRun = [{ pid: 10, commandLine: `UnrealEditor-Cmd.exe "${uproject}" -abslog=C:/R/editor.log` }];
+    const testRun = [{ pid: 10, commandLine: `UnrealEditor-Cmd.exe "${uproject}" -ReportExportPath=C:/R -abslog=C:/R/editor.log` }];
     const other = await getStatus({ projectDir: dir, noProbe: true, listProcessesImpl: () => testRun, readLogTail });
     expect(other.editor).toEqual({ running: false, pids: [] });
   });
