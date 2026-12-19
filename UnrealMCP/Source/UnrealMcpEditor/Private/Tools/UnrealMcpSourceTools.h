@@ -63,6 +63,18 @@ namespace UnrealMcpSourceTools
 	UNREALMCPEDITOR_API void ParseDiagnostics(const FString& BuildOutput, TArray<FSourceDiagnostic>& OutDiagnostics);
 
 	/**
+	 * Whether this UBT run compiled the code: it succeeded, the compiler (or UnrealHeaderTool) reported errors, or it got as far as linking. Otherwise
+	 * (UBT did not start, refused the build, or failed before the compiler) zero errors does not mean clean code.
+	 */
+	UNREALMCPEDITOR_API bool UbtCompiled(int32 ReturnCode, int32 ErrorCount, const FString& Output);
+
+	/**
+	 * The newest dotnet.exe an engine for Windows ships, to run UnrealBuildTool.dll on as Epic's Build.bat does. Empty when it
+	 * ships none or the user chose the system's .NET (UE_USE_SYSTEM_DOTNET=1, as Build.bat allows).
+	 */
+	UNREALMCPEDITOR_API FString FindEngineDotnet(const FString& EngineDir);
+
+	/**
 	 * The one-line source-compile (UBT path) summary the agent reads: counts, return code and, when UBT failed, the
 	 * line saying why and, for a compiler-clean build, that the running editor does not load the new code. With
 	 * @p bReflectionChanged (FindReflectionChangesSince found headers) it does not suggest Live Coding for the change.

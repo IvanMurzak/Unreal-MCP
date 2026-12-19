@@ -196,6 +196,18 @@ void FUnrealMcpSourceToolsSpec::Define()
 			}
 		});
 
+		It("parses UnrealHeaderTool errors", [this]()
+		{
+			TArray<UnrealMcpSourceTools::FSourceDiagnostic> Diags;
+			UnrealMcpSourceTools::ParseDiagnostics(TEXT("C:\\P\\Foo.h(10): Error: Unable to find 'class' with name 'NoSuchType'\n"), Diags);
+			if (TestEqual(TEXT("one row"), Diags.Num(), 1))
+			{
+				TestEqual(TEXT("line"), Diags[0].Line, 10);
+				TestEqual(TEXT("severity"), Diags[0].Severity, FString(TEXT("error")));
+				TestEqual(TEXT("message"), Diags[0].Message, FString(TEXT("Unable to find 'class' with name 'NoSuchType'")));
+			}
+		});
+
 		It("returns no diagnostics for clean output", [this]()
 		{
 			const FString Output = TEXT("Building UnrealTestProjectEditor...\nTarget is up to date\n");
@@ -234,6 +246,44 @@ void FUnrealMcpSourceToolsSpec::Define()
 
 			const FString Clean = UnrealMcpSourceTools::DescribeUbtResult(TEXT("GameEditor"), 0, 1, 0, 30.0, TEXT("Result: Succeeded\n"));
 			TestEqual(TEXT("a successful build stays one short line"), Clean, FString(TEXT("Compile (GameEditor, UBT): 0 error(s), 1 warning(s); return code 0 in 30s.")));
+		});
+
+		It("does not call a build clean when UBT stopped before compiling", [this]()
+		{
+			using UnrealMcpSourceTools::UbtCompiled;
+			const FString NoDotnet = TEXT("You must install .NET to run this application.\n\nApp: C:\\UE\\UnrealBuildTool.exe\nArchitecture: x64\n");
+			TestFalse(TEXT("UBT did not start"), UbtCompiled(-2147450749, 0, NoDotnet));
+			TestFalse(TEXT("UBT failed without a compiler error"), UbtCompiled(6, 0, TEXT("Couldn't find target rules file for target 'Nope'\n")));
+			TestFalse(TEXT("Live Coding refusal"), UbtCompiled(6, 0, TEXT("Unable to build while Live Coding is active.\n")));
+			TestTrue(TEXT("succeeded"), UbtCompiled(0, 0, TEXT("Result: Succeeded\n")));
+			TestTrue(TEXT("compiler errors"), UbtCompiled(6, 1, TEXT("Foo.cpp(3): error C2143: syntax error\n")));
+			TestTrue(TEXT("only the link failed"), UbtCompiled(6, 0, TEXT("LINK : fatal error LNK1104: cannot open file 'UnrealEditor-Game.dll'\n")));
+
+			const FString Text = UnrealMcpSourceTools::DescribeUbtResult(TEXT("GameEditor"), 0, 0, -2147450749, 0.04, NoDotnet);
+			TestTrue(*FString::Printf(TEXT("the cause, and not clean (%s)"), *Text), Text.Contains(TEXT("UBT: You must install .NET"))
+				&& Text.Contains(TEXT("NOT proven clean")) && Text.Contains(TEXT("UE_USE_SYSTEM_DOTNET")));
+			const FString Module = UnrealMcpSourceTools::DescribeUbtResult(TEXT("GameEditor"), 0, 0, 8, 0.6,
+				TEXT("Log file: C:\\P\\Log.txt\nCreating makefile for GameEditor\nCould not find definition for module 'Nope', (referenced via Game.Build.cs)\n")
+				TEXT("   at UnrealBuildTool.X()\n\nResult: Failed (RulesError)\nTotal execution time: 0.52 seconds\n"));
+			TestTrue(*FString::Printf(TEXT("UBT's own exception is the cause (%s)"), *Module),
+				Module.Contains(TEXT("| Could not find definition for module 'Nope', (referenced via Game.Build.cs) UBT failed")));
+		});
+
+		It("runs UBT on the newest .NET the engine ships, unless the user chose the system's", [this]()
+		{
+			const FString Engine = FPaths::ConvertRelativePathToFull(FPaths::ProjectSavedDir() / TEXT("UnrealMcpDotnetSpec"));
+			const FString Bundled = Engine / TEXT("Binaries/ThirdParty/DotNet");
+			const TCHAR* const UseSystem = TEXT("UE_USE_SYSTEM_DOTNET");
+			const FString Before = FPlatformMisc::GetEnvironmentVariable(UseSystem);
+			FPlatformMisc::SetEnvironmentVar(UseSystem, TEXT(""));
+			TestEqual(TEXT("an engine without one"), UnrealMcpSourceTools::FindEngineDotnet(Engine), FString());
+			for (const TCHAR* Version : { TEXT("8.0.300"), TEXT("10.0") })
+				FFileHelper::SaveStringToFile(TEXT("x"), *(Bundled / Version / TEXT("win-x64/dotnet.exe")));
+			TestEqual(TEXT("the newest"), UnrealMcpSourceTools::FindEngineDotnet(Engine), Bundled / TEXT("10.0/win-x64/dotnet.exe"));
+			FPlatformMisc::SetEnvironmentVar(UseSystem, TEXT("1"));
+			TestEqual(TEXT("the system's"), UnrealMcpSourceTools::FindEngineDotnet(Engine), FString());
+			FPlatformMisc::SetEnvironmentVar(UseSystem, *Before);
+			IFileManager::Get().DeleteDirectory(*Engine, false, true);
 		});
 
 		It("lists every compiler diagnostic, errors first", [this]()

@@ -8,11 +8,13 @@
 
 #include "Dom/JsonObject.h"
 #include "Dom/JsonValue.h"
+#include "Misc/ComparisonUtility.h"
 #include "Misc/Paths.h"
 #include "Misc/App.h"
 #include "Misc/FileHelper.h"
 #include "Internationalization/Regex.h"
 #include "HAL/FileManager.h"
+#include "HAL/PlatformMisc.h"
 #include "HAL/PlatformProcess.h"
 #include "HAL/PlatformTime.h"
 #include "Interfaces/IPluginManager.h"
@@ -68,6 +70,31 @@ namespace UnrealMcpSourceTools
 			"which builds the project before opening it; with another client, close the editor, build %s, and reopen it."), *Target);
 	}
 
+	bool UbtCompiled(int32 ReturnCode, int32 ErrorCount, const FString& Output)
+	{
+		// UBT links only what compiled, so a link error (the running editor locks its DLL) still proves a compile.
+		return ReturnCode == 0 || ErrorCount > 0 || Output.Contains(TEXT("error LNK"), ESearchCase::CaseSensitive)
+			|| Output.Contains(TEXT("lld-link: error"), ESearchCase::CaseSensitive)
+			|| Output.Contains(TEXT("linker command failed"), ESearchCase::CaseSensitive);
+	}
+
+	FString FindEngineDotnet(const FString& EngineDir)
+	{
+		if (FPlatformMisc::GetEnvironmentVariable(TEXT("UE_USE_SYSTEM_DOTNET")) == TEXT("1"))
+			return FString();
+		const FString Bundled = FPaths::ConvertRelativePathToFull(EngineDir / TEXT("Binaries/ThirdParty/DotNet"));
+		TArray<FString> Versions;
+		IFileManager::Get().FindFiles(Versions, *(Bundled / TEXT("*")), /*Files*/ false, /*Directories*/ true);
+		Versions.Sort([](const FString& A, const FString& B) { return UE::ComparisonUtility::CompareNaturalOrder(A, B) > 0; });
+		for (const FString& Version : Versions)
+		{
+			const FString Dotnet = Bundled / Version / TEXT("win-x64/dotnet.exe"); // x64 runs on ARM64 too
+			if (FPaths::FileExists(Dotnet))
+				return Dotnet;
+		}
+		return FString();
+	}
+
 	FString DescribeUbtResult(const FString& Target, int32 ErrorCount, int32 WarningCount, int32 ReturnCode, double Seconds, const FString& Output,
 		bool bReflectionChanged)
 	{
@@ -79,7 +106,8 @@ namespace UnrealMcpSourceTools
 		// line first (UBT's refusal, a fatal or link error), else the last error-looking line that is not a warning.
 		TArray<FString> Lines;
 		Output.ParseIntoArrayLines(Lines);
-		const TCHAR* const Telling[] = { TEXT("Unable to build"), TEXT("fatal error"), TEXT(": error LNK"), TEXT(": error"), TEXT("ERROR:"), TEXT("Result: Failed") };
+		const TCHAR* const DotnetMissing = TEXT(".NET to run this application"); // "You must install [or update] .NET ..."
+		const TCHAR* const Telling[] = { TEXT("Unable to build"), DotnetMissing, TEXT("fatal error"), TEXT(": error LNK"), TEXT(": error"), TEXT("ERROR:") };
 		FString Reason;
 		for (const TCHAR* Pattern : Telling)
 		{
@@ -95,6 +123,20 @@ namespace UnrealMcpSourceTools
 			if (!Reason.IsEmpty())
 				break;
 		}
+		if (Reason.IsEmpty())
+		{
+			// UBT prints its own exceptions (a wrong target, an unknown module in a Build.cs, no toolchain) without a marker: the
+			// last lines before its closing ones say why.
+			TArray<FString> Last;
+			for (int32 Index = Lines.Num() - 1; Index >= 0 && Last.Num() < 4; --Index)
+			{
+				const FString Line = Lines[Index].TrimStartAndEnd();
+				if (!Line.IsEmpty() && !Line.StartsWith(TEXT("Result: ")) && !Line.StartsWith(TEXT("Total ")) && !Line.StartsWith(TEXT("Log file: "))
+					&& !Line.StartsWith(TEXT("at "))) // a stack frame
+					Last.Insert(Line.Left(300), 0);
+			}
+			Reason = FString::Join(Last, TEXT(" | "));
+		}
 		if (!Reason.IsEmpty())
 			Text += FString::Printf(TEXT(" UBT: %s"), *Reason);
 		// What a failed build in a running editor means for the code the agent waits for.
@@ -106,6 +148,13 @@ namespace UnrealMcpSourceTools
 		else if (Reason.Contains(TEXT("LNK1104")) || Reason.Contains(TEXT("cannot open file")))
 			Text += TEXT(" Nothing new is loaded: this running editor holds its module DLL, so new or changed C++ is NOT live "
 				"(a Blueprint is live after blueprint-compile). ") + SourceRestartAdvice(Target);
+		else if (!UbtCompiled(ReturnCode, ErrorCount, Output))
+		{
+			Text += TEXT(" UBT failed without a compiler error, so the code is NOT proven clean.");
+			if (Reason.Contains(DotnetMissing))
+				Text += TEXT(" UnrealBuildTool did not start: it found no .NET it can run on. Use the engine's own (unset UE_USE_SYSTEM_DOTNET; "
+					"if it is not set, verify the engine installation in the Epic Games Launcher).");
+		}
 		return Text;
 	}
 
@@ -324,7 +373,8 @@ namespace UnrealMcpSourceTools
 		//        File.cpp(42,5): warning C4101: ...   (newer toolchains may add a column)
 		//        File.cpp(1): fatal error C1083: ...   (a missing/typo'd #include — the optional
 		//        "fatal " prefix is consumed and the severity normalized to "error")
-		const FRegexPattern MsvcPattern(TEXT("^\\s*(.+?)\\((\\d+)(?:,\\d+)?\\)\\s*:\\s*(?:fatal\\s+)?(error|warning)\\s+(.+?)\\s*$"));
+		// UHT:   File.h(10): Error: Unable to find 'class', ...   (a capital letter and a colon)
+		const FRegexPattern MsvcPattern(TEXT("^\\s*(.+?)\\((\\d+)(?:,\\d+)?\\)\\s*:\\s*(?:fatal\\s+)?([Ee]rror|[Ww]arning)(?:\\s+|:\\s*)(.+?)\\s*$"));
 		// clang: File.cpp:42:5: error: ...   (also "File.cpp:1:10: fatal error: 'X.h' file not found")
 		const FRegexPattern ClangPattern(TEXT("^\\s*(.+?):(\\d+):(?:\\d+:)?\\s*(?:fatal\\s+)?(error|warning):\\s*(.+?)\\s*$"));
 
@@ -951,7 +1001,7 @@ namespace UnrealMcpSourceTools
 			                  "UFUNCTION declarations (headers changed since the editor started) cannot go live in a running editor: Live "
 			                  "Coding is then skipped unless 'useLiveCoding':true is passed explicitly, and the result has "
 			                  "'restartRequired':true, 'reflectionChanges' (the headers) and how to rebuild and restart the editor; "
-			                  "'compiled':false means UBT refused before compiling (Live Coding active)."))
+			                  "'compiled':false means UBT failed before or without compiling (it did not start, a wrong target or Build.cs, Live Coding is active): the code was not checked."))
 			.ParamString(TEXT("target"), TEXT("Build target name. Default '<Project>Editor'."))
 			.ParamString(TEXT("configuration"), TEXT("Build configuration. Default 'Development'."))
 			.ParamString(TEXT("platform"), TEXT("Build platform. Default the host platform (e.g. 'Win64')."))
@@ -1102,15 +1152,28 @@ namespace UnrealMcpSourceTools
 						Params += FString::Printf(TEXT(" -ModuleWithSuffix=%s,%d"), *Module, Suffix);
 				}
 
+				FString Program = Ubt;
+#if PLATFORM_WINDOWS
+				// UnrealBuildTool.exe looks only for a .NET installed on the machine. As Epic's Build.bat, run its .dll on the
+				// .NET the engine ships (RunUBT.sh does this itself).
+				const FString EngineDotnet = FindEngineDotnet(FPaths::EngineDir());
+				const FString UbtDll = FPaths::ChangeExtension(Ubt, TEXT("dll"));
+				if (!EngineDotnet.IsEmpty() && FPaths::FileExists(UbtDll))
+				{
+					Program = EngineDotnet;
+					Params = FString::Printf(TEXT("\"%s\" %s"), *UbtDll, *Params);
+				}
+#endif
+
 				int32 ReturnCode = -1;
 				FString StdOut;
 				FString StdErr;
 				const double Start = FPlatformTime::Seconds();
-				const bool bLaunched = FPlatformProcess::ExecProcess(*Ubt, *Params, &ReturnCode, &StdOut, &StdErr);
+				const bool bLaunched = FPlatformProcess::ExecProcess(*Program, *Params, &ReturnCode, &StdOut, &StdErr);
 				const double Elapsed = FPlatformTime::Seconds() - Start;
 				if (!bLaunched)
 				{
-					return FUnrealMcpToolResult::Error(FString::Printf(TEXT("Failed to launch UnrealBuildTool '%s'."), *Ubt));
+					return FUnrealMcpToolResult::Error(FString::Printf(TEXT("Failed to launch UnrealBuildTool '%s'."), *Program));
 				}
 
 				const FString Combined = StdOut + TEXT("\n") + StdErr;
@@ -1133,9 +1196,7 @@ namespace UnrealMcpSourceTools
 				}
 
 				const bool bSuccess = (ReturnCode == 0);
-				// UBT refuses before compiling while Live Coding is active (UHT has run): zero compiler errors then means
-				// nothing was checked, not clean code.
-				const bool bCompiled = !Combined.Contains(TEXT("Unable to build while Live Coding is active"));
+				const bool bCompiled = UbtCompiled(ReturnCode, ErrorCount, Combined);
 				const bool bCompileClean = bCompiled && (ErrorCount == 0);
 
 				TSharedPtr<FJsonObject> Structured = MakeShared<FJsonObject>();
@@ -1155,7 +1216,7 @@ namespace UnrealMcpSourceTools
 				// configuration error) without flooding the response; a success needs none.
 				if (!bSuccess)
 					Structured->SetStringField(TEXT("outputTail"), Combined.Right(2000));
-				if (SuffixedModules.Num() > 0)
+				if (bSuccess && SuffixedModules.Num() > 0)
 					Structured->SetBoolField(TEXT("linkedBesideRunningEditor"), true);
 
 				// The diagnostics are in the text. Past the cap the structured report (with the raw output tail) is appended
