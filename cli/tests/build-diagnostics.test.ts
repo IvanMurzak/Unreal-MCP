@@ -46,6 +46,20 @@ describe('Unreal build diagnostics', () => {
     expect(many.message(6, '')).toMatch(/100 errors:[\s\S]*… 60 more errors in the build log\./);
   });
 
+  it("keeps MSVC's notes, so an error in an engine template names the project's line", () => {
+    const d = createUnrealBuildDiagnostics();
+    const note = "D:\\Game\\Source\\Game\\Spin.cpp(9,33): note: see reference to function template instantiation 'TUniquePtr<FSpin>'";
+    for (const line of [
+      "C:\\UE_5.7\\Engine\\Source\\Runtime\\Core\\Public\\Templates\\UniquePtr.h(772,30): error C2280: 'FSpin::FSpin(void)': attempting to reference a deleted function",
+      '\t\treturn TUniquePtr<T>(new T(Forward<TArgs>(Args)...));',
+      note,
+      '[3/5] Compile [x64] Other.cpp',
+      'D:\\Game\\Source\\Game\\Other.cpp(1): note: not under an error',
+    ]) d.line(line);
+    const message = d.message(6, '');
+    expect(message).toContain(`deleted function\n${note}\nFix the errors`);
+  });
+
   it('words toolchain failures without blaming the source and falls back to the raw tail', () => {
     const sdk = createUnrealBuildDiagnostics();
     sdk.line('Platform Mac is not a valid platform to build. Check that the SDK is installed properly.');

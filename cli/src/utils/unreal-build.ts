@@ -88,9 +88,28 @@ export function corePluginNeedsBuild(
   return !treeHasFileMatching(binariesDir, (name) => config.moduleLibraryPattern.test(name));
 }
 
-/** The project has editor module binaries from an earlier build (what `open --no-build` starts on). */
-export function projectHasEditorBinaries(projectDir: string, platform: DesktopBuildPlatform): boolean {
-  return fs.existsSync(path.join(projectDir, 'Binaries', BUILD_CONFIG[platform].pluginBinariesDir, 'UnrealEditor.modules'));
+/**
+ * `open --no-build` can start on an earlier build: every editor library of the project and of the core plugin is there
+ * and was built for this engine. Otherwise the editor asks to rebuild them, which is the build that just failed.
+ */
+export function lastBuildOpens(projectDir: string, engineRoot: string, platform: DesktopBuildPlatform): boolean {
+  const engine = readEditorModules(path.join(engineRoot, 'Engine'), platform)?.buildId;
+  return engine !== undefined && [projectDir, path.join(projectDir, 'Plugins', 'UnrealMCP')].every((root) => {
+    const built = readEditorModules(root, platform);
+    return built?.buildId === engine && built.libraries.every((library) => fs.existsSync(library));
+  });
+}
+
+/** `<root>/Binaries/<platform>/UnrealEditor.modules`: the editor loads only libraries whose `BuildId` is its own. */
+function readEditorModules(root: string, platform: DesktopBuildPlatform): { buildId: string; libraries: string[] } | undefined {
+  const dir = path.join(root, 'Binaries', BUILD_CONFIG[platform].pluginBinariesDir);
+  try {
+    const text = fs.readFileSync(path.join(dir, 'UnrealEditor.modules'), 'utf-8').replace(/^\uFEFF/, '');
+    const { BuildId, Modules } = JSON.parse(text) as { BuildId?: string; Modules?: Record<string, string> };
+    return BuildId ? { buildId: BuildId, libraries: Object.values(Modules ?? {}).map((file) => path.join(dir, file)) } : undefined;
+  } catch {
+    return undefined;
+  }
 }
 
 export function projectHasNativeCode(projectDir: string): boolean {
@@ -136,12 +155,45 @@ export function forEachLine(stream: Readable | null | undefined, onLine: (line: 
 }
 
 /**
+ * The environment Epic's `Build.bat` (`GetDotnetPath.bat`) gives UBT: the .NET runtime the engine ships. We start
+ * `UnrealBuildTool.exe` directly, which looks only for a .NET installed on the machine: without the version it needs
+ * (.NET 8 up to UE 5.7, .NET 10 since 5.8) it exits at once with "You must install .NET to run this application".
+ * `undefined` when there is nothing to add: `Build.sh` does it itself, the user chose the system's .NET
+ * (`UE_USE_SYSTEM_DOTNET=1`, as `Build.bat` allows), or the engine has no runtime of its own.
+ */
+export function unrealBuildEnvironment(ubtPath: string, env: NodeJS.ProcessEnv = process.env): NodeJS.ProcessEnv | undefined {
+  if (!/[\\/]UnrealBuildTool\.exe$/i.test(ubtPath) || env['UE_USE_SYSTEM_DOTNET'] === '1') return undefined;
+  // <root>/Engine/Binaries/DotNET/UnrealBuildTool/UnrealBuildTool.exe
+  const bundled = path.join(path.dirname(ubtPath), '..', '..', 'ThirdParty', 'DotNet');
+  let versions: string[];
+  try {
+    versions = fs.readdirSync(bundled).filter((name) => /^\d/.test(name));
+  } catch {
+    return undefined;
+  }
+  const dotnetRoot = versions
+    .sort((a, b) => b.localeCompare(a, 'en', { numeric: true }))
+    .map((version) => path.join(bundled, version, 'win-x64')) // UnrealBuildTool.exe is an x64 program, on ARM64 too
+    .find((dir) => fs.existsSync(path.join(dir, 'dotnet.exe')));
+  if (dotnetRoot === undefined) return undefined;
+  const pathKey = Object.keys(env).find((key) => key.toUpperCase() === 'PATH') ?? 'PATH';
+  return {
+    ...env,
+    [pathKey]: `${dotnetRoot};${env[pathKey] ?? ''}`,
+    DOTNET_ROOT: dotnetRoot,
+    DOTNET_ROOT_X64: dotnetRoot,
+    DOTNET_MULTILEVEL_LOOKUP: '0',
+    DOTNET_ROLL_FORWARD: 'LatestMajor',
+  };
+}
+
+/**
  * Run UBT and hand every output line (stdout and stderr, without the line break) to `onLine`. Resolves with the exit
  * code (never rejects on a non-zero one); rejects when UBT cannot be started.
  */
 export function spawnUnrealBuild(step: UbtBuildStep, onLine: (line: string) => void): Promise<UnrealBuildExit> {
   return new Promise<UnrealBuildExit>((resolve, reject) => {
-    const child = spawn(step.ubtPath, step.args, { stdio: ['ignore', 'pipe', 'pipe'] });
+    const child = spawn(step.ubtPath, step.args, { stdio: ['ignore', 'pipe', 'pipe'], env: unrealBuildEnvironment(step.ubtPath) });
     let tail = '';
     const keepTail = (text: string): void => { tail = (tail + text).slice(-8192); };
     forEachLine(child.stdout, onLine, keepTail);

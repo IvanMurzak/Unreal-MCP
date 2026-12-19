@@ -8,8 +8,11 @@ const BUILD_DIAGNOSTIC = [
   /^\s*ld: (?!warning)|^Undefined symbols for architecture|linker command failed/,
   /^\s*ERROR:\s|BuildException:|is not a valid platform to build|Unable to find valid SDK/,
 ];
-/** What clang prints under a diagnostic: the source excerpt (`11 |  code`, `   |  ^~~`) and its notes. */
-const EXCERPT = /^\s*\d*\s+\||:\d+(?::\d+)?:\s+note:/;
+/**
+ * What a compiler prints under a diagnostic: clang's source excerpt (`11 |  code`, `   |  ^~~`), and the notes of clang
+ * and MSVC (`File.cpp(3,33): note: …`), which name the project's line when the error itself is in an engine template.
+ */
+const EXCERPT = /^\s*\d*\s+\||:\d+(?::\d+)?:\s+note:|\(\d+(?:,\d+)?\)\s*:\s+note:/;
 const MAX_DIAGNOSTIC_LINES = 40;
 const MAX_DIAGNOSTIC_CHARS = 6000;
 const MAX_LINE_CHARS = 1000;
@@ -60,7 +63,7 @@ export function createUnrealBuildDiagnostics(): UnrealBuildDiagnostics {
       } else if (excerpt > 0 && EXCERPT.test(line)) {
         excerpt--;
         keep(line);
-      } else excerpt = 0;
+      } else if (!/^\s/.test(line)) excerpt = 0; // MSVC indents the source it quotes between its notes
     },
     message(code, tail, retry = 'then build again') {
       const head = `Unreal C++ build failed (exit code ${code}${result ? `, ${result}` : ''}).`;
