@@ -168,8 +168,8 @@ export async function update(opts: UpdateOptions): Promise<UpdateResult> {
 
     // Replacing files under a running editor can leave it with half-loaded modules.
     if (needsUpdate || extensions.some((extension) => extension.status !== 'current')) {
-      const running = runningEditors(projectDir, opts);
-      if (running) throw new Error(`Close ${describeUnrealProcess(running)} first: it has this project open.`);
+      const holder = pluginFilesHolder(projectDir, opts);
+      if (holder) throw new Error(`Close ${describeUnrealProcess(holder)} first: it has this project open.`);
     }
 
     if (!needsUpdate) {
@@ -249,7 +249,7 @@ export async function update(opts: UpdateOptions): Promise<UpdateResult> {
 }
 
 /** What holds the plugin's files: the project's editor first, else its game or a commandlet. */
-function runningEditors(projectDir: string, opts: UpdateOptions): RunningProcess | null {
+function pluginFilesHolder(projectDir: string, opts: UpdateOptions): RunningProcess | null {
   const uprojectPath = findUProjectFile(projectDir);
   if (uprojectPath === null) return null;
   const processes = (opts.listProcessesImpl ?? listProcesses)();
