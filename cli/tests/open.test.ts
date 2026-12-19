@@ -397,15 +397,15 @@ describe('openProject', () => {
     }
   });
 
-  it('suggests --no-build after a failed build only when the last one opens on this engine', async () => {
+  it.skipIf(!expectsDesktopBuild)('suggests --no-build after a failed build only when the last one opens on this engine', async () => {
     const dir = tmp();
     writeUProject(dir, 'MyGame', '5.7');
     writeNativeSourceLayout(dir, 'MyGame');
     const engine = fakeEngine('5.7');
-    const folder = process.platform === 'win32' ? 'Win64' : process.platform === 'darwin' ? 'Mac' : 'Linux';
+    const { platformDir } = currentPlatformBinaryLayout();
     const writeModules = (root: string) => {
-      fs.mkdirSync(path.join(root, 'Binaries', folder), { recursive: true });
-      fs.writeFileSync(path.join(root, 'Binaries', folder, 'UnrealEditor.modules'), '{"BuildId":"47537391"}');
+      fs.mkdirSync(path.join(root, 'Binaries', platformDir), { recursive: true });
+      fs.writeFileSync(path.join(root, 'Binaries', platformDir, 'UnrealEditor.modules'), '{"BuildId":"47537391"}');
     };
     const failure = async () => {
       const r = await openProject({
@@ -421,9 +421,9 @@ describe('openProject', () => {
     };
     writeModules(path.join(engine.installLocation, 'Engine'));
     writeModules(dir);
-    if (expectsDesktopBuild) expect(await failure()).toBe('Pre-launch build failed: compile broke');
+    expect(await failure()).toBe('Pre-launch build failed: compile broke');
     writeModules(path.join(dir, 'Plugins', 'UnrealMCP'));
-    if (expectsDesktopBuild) expect(await failure()).toContain('run again with --no-build');
+    expect(await failure()).toContain('run again with --no-build');
   });
 
   it('warns that connection options are ignored under --no-connect', async () => {

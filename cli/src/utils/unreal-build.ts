@@ -89,12 +89,16 @@ export function corePluginNeedsBuild(
 }
 
 /**
- * `open --no-build` can start on an earlier build: every editor library of the project and of the core plugin is there
- * and was built for this engine. Otherwise the editor asks to rebuild them, which is the build that just failed.
+ * `open --no-build` can start on an earlier build: every editor library of the project, of the core plugin and of the
+ * project's other C++ plugins is there and was built for this engine. Otherwise the editor asks to rebuild them, which
+ * is the build that just failed. (A disabled plugin that was never built only costs the hint.)
  */
 export function lastBuildOpens(projectDir: string, engineRoot: string, platform: DesktopBuildPlatform): boolean {
   const engine = readEditorModules(path.join(engineRoot, 'Engine'), platform)?.buildId;
-  return engine !== undefined && [projectDir, path.join(projectDir, 'Plugins', 'UnrealMCP')].every((root) => {
+  const plugins = path.join(projectDir, 'Plugins');
+  if (engine === undefined || !fs.existsSync(path.join(plugins, 'UnrealMCP'))) return false;
+  const nativePlugins = fs.readdirSync(plugins).filter((name) => name === 'UnrealMCP' || fs.existsSync(path.join(plugins, name, 'Source')));
+  return [projectDir, ...nativePlugins.map((name) => path.join(plugins, name))].every((root) => {
     const built = readEditorModules(root, platform);
     return built?.buildId === engine && built.libraries.every((library) => fs.existsSync(library));
   });
@@ -156,8 +160,9 @@ export function forEachLine(stream: Readable | null | undefined, onLine: (line: 
 
 /**
  * The environment Epic's `Build.bat` (`GetDotnetPath.bat`) gives UBT: the .NET runtime the engine ships. We start
- * `UnrealBuildTool.exe` directly, which looks only for a .NET installed on the machine: without the version it needs
- * (.NET 8 up to UE 5.7, .NET 10 since 5.8) it exits at once with "You must install .NET to run this application".
+ * `UnrealBuildTool.exe` directly (a `.bat` needs `cmd.exe`, whose quoting breaks project paths with `&` or `%`), which
+ * looks only for a .NET installed on the machine: without the version it needs (.NET 8 up to UE 5.7, .NET 10 since
+ * 5.8) it exits at once with "You must install .NET to run this application".
  * `undefined` when there is nothing to add: `Build.sh` does it itself, the user chose the system's .NET
  * (`UE_USE_SYSTEM_DOTNET=1`, as `Build.bat` allows), or the engine has no runtime of its own.
  */
@@ -165,13 +170,7 @@ export function unrealBuildEnvironment(ubtPath: string, env: NodeJS.ProcessEnv =
   if (!/[\\/]UnrealBuildTool\.exe$/i.test(ubtPath) || env['UE_USE_SYSTEM_DOTNET'] === '1') return undefined;
   // <root>/Engine/Binaries/DotNET/UnrealBuildTool/UnrealBuildTool.exe
   const bundled = path.join(path.dirname(ubtPath), '..', '..', 'ThirdParty', 'DotNet');
-  let versions: string[];
-  try {
-    versions = fs.readdirSync(bundled).filter((name) => /^\d/.test(name));
-  } catch {
-    return undefined;
-  }
-  const dotnetRoot = versions
+  const dotnetRoot = (fs.existsSync(bundled) ? fs.readdirSync(bundled) : [])
     .sort((a, b) => b.localeCompare(a, 'en', { numeric: true }))
     .map((version) => path.join(bundled, version, 'win-x64')) // UnrealBuildTool.exe is an x64 program, on ARM64 too
     .find((dir) => fs.existsSync(path.join(dir, 'dotnet.exe')));

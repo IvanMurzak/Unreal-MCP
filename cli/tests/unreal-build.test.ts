@@ -133,35 +133,37 @@ describe('unreal-build', () => {
     });
   });
 
-  it('opens on the last build only with every library there and built for this engine', () => {
-    const dir = makeTempDir();
-    try {
-      const write = (root: string, buildId: string, libraries: string[]) => {
-        const bin = path.join(dir, root, 'Binaries', 'Win64');
-        fs.mkdirSync(bin, { recursive: true });
-        const modules = Object.fromEntries(libraries.map((name) => [name, `UnrealEditor-${name}.dll`]));
-        fs.writeFileSync(path.join(bin, 'UnrealEditor.modules'), JSON.stringify({ BuildId: buildId, Modules: modules }));
-        for (const file of Object.values(modules)) fs.writeFileSync(path.join(bin, file), '');
-        return bin;
-      };
-      const opens = () => lastBuildOpens(path.join(dir, 'Game'), path.join(dir, 'UE'), 'win32');
-      const plugin = 'Game/Plugins/UnrealMCP';
+  describe('lastBuildOpens', () => {
+    let dir: string;
+    const write = (root: string, buildId: string) => {
+      const bin = path.join(dir, root, 'Binaries', 'Win64');
+      fs.mkdirSync(bin, { recursive: true });
+      fs.writeFileSync(path.join(bin, 'UnrealEditor.modules'), JSON.stringify({ BuildId: buildId, Modules: { M: 'UnrealEditor-M.dll' } }));
+      fs.writeFileSync(path.join(bin, 'UnrealEditor-M.dll'), '');
+    };
+    const opens = () => lastBuildOpens(path.join(dir, 'Game'), path.join(dir, 'UE'), 'win32');
+    beforeEach(() => {
+      dir = makeTempDir();
+      for (const root of ['UE/Engine', 'Game', 'Game/Plugins/UnrealMCP', 'Game/Plugins/UnrealAINiagara']) write(root, '47537391');
+      fs.mkdirSync(path.join(dir, 'Game/Plugins/UnrealAINiagara/Source'));
+      fs.mkdirSync(path.join(dir, 'Game/Plugins/ContentOnly'));
+    });
+    afterEach(() => rmTempDir(dir));
+
+    it('is true when every library is there and built for this engine', () => expect(opens()).toBe(true));
+
+    it.each(['Game', 'Game/Plugins/UnrealMCP', 'Game/Plugins/UnrealAINiagara'])('is false when %s does not fit', (root) => {
+      fs.rmSync(path.join(dir, root, 'Binaries/Win64/UnrealEditor-M.dll'));
       expect(opens()).toBe(false);
-      // The engine's own libraries are not looked at.
-      fs.rmSync(path.join(write('UE/Engine', '47537391', ['Core']), 'UnrealEditor-Core.dll'));
-      write('Game', '47537391', ['Game']);
-      expect(opens()).toBe(false); // the plugin was never built
-      const bin = write(plugin, '47537391', ['UnrealMcpRuntime', 'UnrealMcpEditor']);
-      expect(opens()).toBe(true);
-      fs.rmSync(path.join(bin, 'UnrealEditor-UnrealMcpEditor.dll'));
+      write(root, '43139311'); // another engine
       expect(opens()).toBe(false);
-      write(plugin, '43139311', ['UnrealMcpRuntime', 'UnrealMcpEditor']);
-      expect(opens()).toBe(false); // built for another engine
-      write(plugin, '47537391', ['UnrealMcpRuntime']);
-      write('Game', '43139311', ['Game']);
+      fs.rmSync(path.join(dir, root, 'Binaries'), { recursive: true }); // never built
       expect(opens()).toBe(false);
-    } finally {
-      rmTempDir(dir);
-    }
+    });
+
+    it('is false without the plugin', () => {
+      fs.rmSync(path.join(dir, 'Game/Plugins'), { recursive: true });
+      expect(opens()).toBe(false);
+    });
   });
 });
