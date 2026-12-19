@@ -1,4 +1,4 @@
-import { describe, it, expect, afterEach } from 'vitest';
+import { describe, it, expect, afterEach, vi } from 'vitest';
 import * as path from 'path';
 import { close, describeUnrealProcess, describeUse, psEnv, selectEditorProcesses, selectOpenEditors, unrealProcessKind, type RunningProcess } from '../src/lib/close.js';
 import { makeTempDir, rmTempDir, writeUProject } from './helpers.js';
@@ -66,6 +66,26 @@ describe('what an UnrealEditor process is', () => {
     expect(unrealProcessKind('/opt/UE/UnrealEditor /p/P.uproject -ExecCmds=stat fps, Automation RunTests X;Quit -log')).toBe('commandlet');
     expect(unrealProcessKind(`${exe} -ExecCmds="stat fps -game"`)).toBe('editor');
     expect(unrealProcessKind(`${exe} -ExecCmds="stat fps" -abslog="D:\\Automation RunTests\\x.log"`)).toBe('editor');
+  });
+
+  it('the rows a real Unreal 5.7 gives on Windows, read in a console of its own', async () => {
+    const bin = '"C:\\Program Files\\Epic Games\\UE_5.7\\Engine\\Binaries\\Win64\\';
+    const rows = [
+      `73192|${bin}UnrealEditor.exe" "C:\\Temp\\Игра -game test\\Tiny.uproject" -ExecCmds="Automation List;Quit" -unattended -nullrhi`,
+      `80500|${bin}UnrealEditor-Cmd.exe" "C:\\Temp\\My -batchmode -quit game\\Tiny.uproject" -unattended -nullrhi`,
+    ];
+    const execFileSync = vi.fn((..._args: unknown[]) => rows.join('\r\n'));
+    vi.resetModules();
+    vi.doMock('child_process', () => ({ execFileSync }));
+    try {
+      const { listProcesses } = await import('../src/lib/close.js');
+      expect(listProcesses('win32').map((p) => [p.pid, unrealProcessKind(p.commandLine)])).toEqual([[73192, 'commandlet'], [80500, 'editor']]);
+      // Otherwise the user's own console stays on code page 65001.
+      expect(execFileSync.mock.calls[0]![2]).toMatchObject({ windowsHide: true });
+    } finally {
+      vi.doUnmock('child_process');
+      vi.resetModules();
+    }
   });
 
   it('the console binary alone is an editor without a job', () => {
