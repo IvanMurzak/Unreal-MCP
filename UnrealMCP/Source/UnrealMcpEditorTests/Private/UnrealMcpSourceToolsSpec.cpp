@@ -236,6 +236,58 @@ void FUnrealMcpSourceToolsSpec::Define()
 			TestEqual(TEXT("a successful build stays one short line"), Clean, FString(TEXT("Compile (GameEditor, UBT): 0 error(s), 1 warning(s); return code 0 in 30s.")));
 		});
 
+		It("does not call a build clean when UBT stopped before compiling", [this]()
+		{
+			using UnrealMcpSourceTools::UbtCompiled;
+			const FString NoDotnet = TEXT("You must install .NET to run this application.\n\nApp: C:\\UE\\UnrealBuildTool.exe\nArchitecture: x64\n");
+			TestFalse(TEXT("UBT did not start"), UbtCompiled(-2147450749, 0, NoDotnet));
+			TestFalse(TEXT("UBT failed without a compiler error"), UbtCompiled(6, 0, TEXT("Couldn't find target rules file for target 'Nope'\n")));
+			TestFalse(TEXT("Live Coding refusal"), UbtCompiled(6, 0, TEXT("Unable to build while Live Coding is active.\n")));
+			TestTrue(TEXT("succeeded"), UbtCompiled(0, 0, TEXT("Result: Succeeded\n")));
+			TestTrue(TEXT("compiler errors"), UbtCompiled(6, 1, TEXT("Foo.cpp(3): error C2143: syntax error\n")));
+			TestTrue(TEXT("only the link failed"), UbtCompiled(6, 0, TEXT("LINK : fatal error LNK1104: cannot open file 'UnrealEditor-Game.dll'\n")));
+
+			const FString Text = UnrealMcpSourceTools::DescribeUbtResult(TEXT("GameEditor"), 0, 0, -2147450749, 0.04, NoDotnet);
+			TestTrue(*FString::Printf(TEXT("the cause, and that nothing was compiled (%s)"), *Text), Text.Contains(TEXT("UBT: You must install .NET"))
+				&& Text.Contains(TEXT("NOT compiled")) && Text.Contains(TEXT("UE_USE_SYSTEM_DOTNET")));
+		});
+
+#if PLATFORM_WINDOWS
+		It("gives UBT the engine's newest .NET and restores the environment", [this]()
+		{
+			const FString Engine = FPaths::ConvertRelativePathToFull(FPaths::ProjectSavedDir() / TEXT("UnrealMcpDotnetSpec"));
+			for (const TCHAR* Version : { TEXT("8.0.300"), TEXT("10.0") })
+				FFileHelper::SaveStringToFile(TEXT("x"), *(Engine / TEXT("Binaries/ThirdParty/DotNet") / Version / TEXT("win-x64/dotnet.exe")));
+			FString Root = Engine / TEXT("Binaries/ThirdParty/DotNet/10.0/win-x64");
+			FPaths::MakePlatformFilename(Root);
+
+			const TCHAR* const Names[] = { TEXT("PATH"), TEXT("DOTNET_ROOT"), TEXT("DOTNET_ROOT_X64"), TEXT("DOTNET_MULTILEVEL_LOOKUP"),
+				TEXT("DOTNET_ROLL_FORWARD"), TEXT("UE_USE_SYSTEM_DOTNET") };
+			auto Read = [&Names]()
+			{
+				TArray<FString> Values;
+				for (const TCHAR* Name : Names)
+					Values.Add(FPlatformMisc::GetEnvironmentVariable(Name));
+				return Values;
+			};
+			const TArray<FString> Before = Read();
+			FPlatformMisc::SetEnvironmentVar(TEXT("UE_USE_SYSTEM_DOTNET"), nullptr);
+			{
+				const UnrealMcpSourceTools::FScopedEngineDotnet Scope(Engine);
+				TestEqual(TEXT("the newest runtime"), FPlatformMisc::GetEnvironmentVariable(TEXT("DOTNET_ROOT")), Root);
+				TestTrue(TEXT("first on PATH"), FPlatformMisc::GetEnvironmentVariable(TEXT("PATH")).StartsWith(Root + TEXT(";")));
+			}
+			FPlatformMisc::SetEnvironmentVar(TEXT("UE_USE_SYSTEM_DOTNET"), TEXT("1"));
+			{
+				const UnrealMcpSourceTools::FScopedEngineDotnet Scope(Engine);
+				TestEqual(TEXT("the user chose the system's .NET"), FPlatformMisc::GetEnvironmentVariable(TEXT("DOTNET_ROOT")), Before[1]);
+			}
+			FPlatformMisc::SetEnvironmentVar(TEXT("UE_USE_SYSTEM_DOTNET"), Before.Last().IsEmpty() ? nullptr : *Before.Last());
+			TestTrue(TEXT("restored"), Read() == Before);
+			IFileManager::Get().DeleteDirectory(*Engine, false, true);
+		});
+#endif
+
 		It("lists every compiler diagnostic, errors first", [this]()
 		{
 			TArray<UnrealMcpSourceTools::FSourceDiagnostic> Diags;

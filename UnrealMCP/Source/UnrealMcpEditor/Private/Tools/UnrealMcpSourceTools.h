@@ -63,6 +63,32 @@ namespace UnrealMcpSourceTools
 	UNREALMCPEDITOR_API void ParseDiagnostics(const FString& BuildOutput, TArray<FSourceDiagnostic>& OutDiagnostics);
 
 	/**
+	 * Whether this UBT run compiled the code: it succeeded, a compiler reported errors, or it got as far as linking. Otherwise
+	 * (UBT did not start, refused the build, or failed before the compiler) zero errors does not mean clean code.
+	 */
+	UNREALMCPEDITOR_API bool UbtCompiled(int32 ReturnCode, int32 ErrorCount, const FString& Output);
+
+#if PLATFORM_WINDOWS
+	/**
+	 * While alive, child processes get the .NET runtime the engine ships, as Epic's Build.bat (GetDotnetPath.bat) sets it up;
+	 * the editor's own environment is restored after. UnrealBuildTool.exe started directly looks only for a .NET installed on
+	 * the machine and exits at once ("You must install .NET to run this application") without one. Does nothing with
+	 * UE_USE_SYSTEM_DOTNET=1 (as Build.bat) or an engine without a runtime. The CLI's twin: unrealBuildEnvironment.
+	 */
+	class UNREALMCPEDITOR_API FScopedEngineDotnet
+	{
+	public:
+		explicit FScopedEngineDotnet(const FString& EngineDir);
+		~FScopedEngineDotnet();
+		FScopedEngineDotnet(const FScopedEngineDotnet&) = delete;
+		FScopedEngineDotnet& operator=(const FScopedEngineDotnet&) = delete;
+
+	private:
+		TArray<TPair<FString, FString>> Previous; // name -> value before, empty when it was not set
+	};
+#endif
+
+	/**
 	 * The one-line source-compile (UBT path) summary the agent reads: counts, return code and, when UBT failed, the
 	 * line saying why and, for a compiler-clean build, that the running editor does not load the new code. With
 	 * @p bReflectionChanged (FindReflectionChangesSince found headers) it does not suggest Live Coding for the change.
