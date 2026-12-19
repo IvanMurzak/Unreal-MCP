@@ -8,6 +8,14 @@ import { platform } from 'os';
 import { findUProjectFile } from '../utils/project.js';
 import { asError } from '../utils/error.js';
 import { emitProgress } from './progress.js';
+
+/**
+ * `ps` prints what its locale cannot show as `?` (the C locale of a service, an agent's shell or an app macOS started), so
+ * a project in a folder named in another script was never found.
+ */
+const PS_ENV: NodeJS.ProcessEnv = { ...process.env, LC_ALL: platform() === 'darwin' ? 'en_US.UTF-8' : 'C.UTF-8' };
+/** Windows PowerShell writes its own code page, which loses the same names: ask for UTF-8 first. */
+const POWERSHELL_UTF8 = '[Console]::OutputEncoding = [Text.UTF8Encoding]::new($false); ';
 import type { ProgressCallback } from './types.js';
 
 export interface RunningProcess {
@@ -177,13 +185,13 @@ export function listProcesses(os: NodeJS.Platform = platform() as NodeJS.Platfor
           '-NonInteractive',
           '-Command',
           // Filtered by the CIM query itself: no per-process objects for the rest of the system.
-          "Get-CimInstance Win32_Process -Filter \"Name LIKE 'UnrealEditor%'\" -Property ProcessId,CommandLine | ForEach-Object { \"$($_.ProcessId)|$($_.CommandLine)\" }",
+          POWERSHELL_UTF8 + "Get-CimInstance Win32_Process -Filter \"Name LIKE 'UnrealEditor%'\" -Property ProcessId,CommandLine | ForEach-Object { \"$($_.ProcessId)|$($_.CommandLine)\" }",
         ],
         { encoding: 'utf-8', timeout: 30000 },
       );
       return parseProcLines(out, '|');
     }
-    const out = execFileSync('ps', ['-axo', 'pid=,command='], { encoding: 'utf-8', timeout: 30000 });
+    const out = execFileSync('ps', ['-axo', 'pid=,command='], { env: PS_ENV, encoding: 'utf-8', timeout: 30000 });
     return out
       .split(/\r?\n/)
       .map((line) => line.trim())
