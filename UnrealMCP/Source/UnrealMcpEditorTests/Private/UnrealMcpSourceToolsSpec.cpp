@@ -196,6 +196,18 @@ void FUnrealMcpSourceToolsSpec::Define()
 			}
 		});
 
+		It("parses UnrealHeaderTool errors", [this]()
+		{
+			TArray<UnrealMcpSourceTools::FSourceDiagnostic> Diags;
+			UnrealMcpSourceTools::ParseDiagnostics(TEXT("C:\\P\\Foo.h(10): Error: Unable to find 'class' with name 'NoSuchType'\n"), Diags);
+			if (TestEqual(TEXT("one row"), Diags.Num(), 1))
+			{
+				TestEqual(TEXT("line"), Diags[0].Line, 10);
+				TestEqual(TEXT("severity"), Diags[0].Severity, FString(TEXT("error")));
+				TestEqual(TEXT("message"), Diags[0].Message, FString(TEXT("Unable to find 'class' with name 'NoSuchType'")));
+			}
+		});
+
 		It("returns no diagnostics for clean output", [this]()
 		{
 			const FString Output = TEXT("Building UnrealTestProjectEditor...\nTarget is up to date\n");
@@ -250,6 +262,8 @@ void FUnrealMcpSourceToolsSpec::Define()
 			const FString Text = UnrealMcpSourceTools::DescribeUbtResult(TEXT("GameEditor"), 0, 0, -2147450749, 0.04, NoDotnet);
 			TestTrue(*FString::Printf(TEXT("the cause, and that nothing was compiled (%s)"), *Text), Text.Contains(TEXT("UBT: You must install .NET"))
 				&& Text.Contains(TEXT("NOT compiled")) && Text.Contains(TEXT("UE_USE_SYSTEM_DOTNET")));
+			TestTrue(TEXT("a wrong target is named"), UnrealMcpSourceTools::DescribeUbtResult(TEXT("Nope"), 0, 0, 8, 0.6,
+				TEXT("Couldn't find target rules file for target 'Nope' in rules assembly\nResult: Failed (RulesError)\n")).Contains(TEXT("UBT: Couldn't find target rules file for target 'Nope'")));
 		});
 
 #if PLATFORM_WINDOWS

@@ -147,7 +147,8 @@ namespace UnrealMcpSourceTools
 		TArray<FString> Lines;
 		Output.ParseIntoArrayLines(Lines);
 		const TCHAR* const DotnetMissing = TEXT(".NET to run this application"); // "You must install [or update] .NET ..."
-		const TCHAR* const Telling[] = { TEXT("Unable to build"), DotnetMissing, TEXT("fatal error"), TEXT(": error LNK"), TEXT(": error"), TEXT("ERROR:"), TEXT("Result: Failed") };
+		const TCHAR* const Telling[] = { TEXT("Unable to build"), DotnetMissing, TEXT("fatal error"), TEXT(": error LNK"), TEXT(": error"), TEXT("ERROR:"), TEXT("Couldn't find target rules"),
+			TEXT("Result: Failed") };
 		FString Reason;
 		for (const TCHAR* Pattern : Telling)
 		{
@@ -399,7 +400,8 @@ namespace UnrealMcpSourceTools
 		//        File.cpp(42,5): warning C4101: ...   (newer toolchains may add a column)
 		//        File.cpp(1): fatal error C1083: ...   (a missing/typo'd #include — the optional
 		//        "fatal " prefix is consumed and the severity normalized to "error")
-		const FRegexPattern MsvcPattern(TEXT("^\\s*(.+?)\\((\\d+)(?:,\\d+)?\\)\\s*:\\s*(?:fatal\\s+)?(error|warning)\\s+(.+?)\\s*$"));
+		// UHT:   File.h(10): Error: Unable to find 'class', ...   (a capital letter and a colon)
+		const FRegexPattern MsvcPattern(TEXT("^\\s*(.+?)\\((\\d+)(?:,\\d+)?\\)\\s*:\\s*(?:fatal\\s+)?([Ee]rror|[Ww]arning)(?:\\s+|:\\s*)(.+?)\\s*$"));
 		// clang: File.cpp:42:5: error: ...   (also "File.cpp:1:10: fatal error: 'X.h' file not found")
 		const FRegexPattern ClangPattern(TEXT("^\\s*(.+?):(\\d+):(?:\\d+:)?\\s*(?:fatal\\s+)?(error|warning):\\s*(.+?)\\s*$"));
 
@@ -1236,7 +1238,7 @@ namespace UnrealMcpSourceTools
 				// configuration error) without flooding the response; a success needs none.
 				if (!bSuccess)
 					Structured->SetStringField(TEXT("outputTail"), Combined.Right(2000));
-				if (SuffixedModules.Num() > 0)
+				if (bSuccess && SuffixedModules.Num() > 0)
 					Structured->SetBoolField(TEXT("linkedBesideRunningEditor"), true);
 
 				// The diagnostics are in the text. Past the cap the structured report (with the raw output tail) is appended
