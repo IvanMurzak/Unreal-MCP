@@ -266,41 +266,22 @@ void FUnrealMcpSourceToolsSpec::Define()
 				TEXT("Couldn't find target rules file for target 'Nope' in rules assembly\nResult: Failed (RulesError)\n")).Contains(TEXT("UBT: Couldn't find target rules file for target 'Nope'")));
 		});
 
-#if PLATFORM_WINDOWS
-		It("gives UBT the engine's newest .NET and restores the environment", [this]()
+		It("runs UBT on the newest .NET the engine ships, unless the user chose the system's", [this]()
 		{
 			const FString Engine = FPaths::ConvertRelativePathToFull(FPaths::ProjectSavedDir() / TEXT("UnrealMcpDotnetSpec"));
+			const FString Bundled = Engine / TEXT("Binaries/ThirdParty/DotNet");
+			const TCHAR* const UseSystem = TEXT("UE_USE_SYSTEM_DOTNET");
+			const FString Before = FPlatformMisc::GetEnvironmentVariable(UseSystem);
+			FPlatformMisc::SetEnvironmentVar(UseSystem, TEXT(""));
+			TestEqual(TEXT("an engine without one"), UnrealMcpSourceTools::FindEngineDotnet(Engine), FString());
 			for (const TCHAR* Version : { TEXT("8.0.300"), TEXT("10.0") })
-				FFileHelper::SaveStringToFile(TEXT("x"), *(Engine / TEXT("Binaries/ThirdParty/DotNet") / Version / TEXT("win-x64/dotnet.exe")));
-			FString Root = Engine / TEXT("Binaries/ThirdParty/DotNet/10.0/win-x64");
-			FPaths::MakePlatformFilename(Root);
-
-			const TCHAR* const Names[] = { TEXT("PATH"), TEXT("DOTNET_ROOT"), TEXT("DOTNET_ROOT_X64"), TEXT("DOTNET_MULTILEVEL_LOOKUP"),
-				TEXT("DOTNET_ROLL_FORWARD"), TEXT("UE_USE_SYSTEM_DOTNET") };
-			auto Read = [&Names]()
-			{
-				TArray<FString> Values;
-				for (const TCHAR* Name : Names)
-					Values.Add(FPlatformMisc::GetEnvironmentVariable(Name));
-				return Values;
-			};
-			const TArray<FString> Before = Read();
-			FPlatformMisc::SetEnvironmentVar(TEXT("UE_USE_SYSTEM_DOTNET"), nullptr);
-			{
-				const UnrealMcpSourceTools::FScopedEngineDotnet Scope(Engine);
-				TestEqual(TEXT("the newest runtime"), FPlatformMisc::GetEnvironmentVariable(TEXT("DOTNET_ROOT")), Root);
-				TestTrue(TEXT("first on PATH"), FPlatformMisc::GetEnvironmentVariable(TEXT("PATH")).StartsWith(Root + TEXT(";")));
-			}
-			FPlatformMisc::SetEnvironmentVar(TEXT("UE_USE_SYSTEM_DOTNET"), TEXT("1"));
-			{
-				const UnrealMcpSourceTools::FScopedEngineDotnet Scope(Engine);
-				TestEqual(TEXT("the user chose the system's .NET"), FPlatformMisc::GetEnvironmentVariable(TEXT("DOTNET_ROOT")), Before[1]);
-			}
-			FPlatformMisc::SetEnvironmentVar(TEXT("UE_USE_SYSTEM_DOTNET"), Before.Last().IsEmpty() ? nullptr : *Before.Last());
-			TestTrue(TEXT("restored"), Read() == Before);
+				FFileHelper::SaveStringToFile(TEXT("x"), *(Bundled / Version / TEXT("win-x64/dotnet.exe")));
+			TestEqual(TEXT("the newest"), UnrealMcpSourceTools::FindEngineDotnet(Engine), Bundled / TEXT("10.0/win-x64/dotnet.exe"));
+			FPlatformMisc::SetEnvironmentVar(UseSystem, TEXT("1"));
+			TestEqual(TEXT("the system's"), UnrealMcpSourceTools::FindEngineDotnet(Engine), FString());
+			FPlatformMisc::SetEnvironmentVar(UseSystem, *Before);
 			IFileManager::Get().DeleteDirectory(*Engine, false, true);
 		});
-#endif
 
 		It("lists every compiler diagnostic, errors first", [this]()
 		{

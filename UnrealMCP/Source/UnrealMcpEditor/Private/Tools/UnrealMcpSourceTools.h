@@ -68,25 +68,11 @@ namespace UnrealMcpSourceTools
 	 */
 	UNREALMCPEDITOR_API bool UbtCompiled(int32 ReturnCode, int32 ErrorCount, const FString& Output);
 
-#if PLATFORM_WINDOWS
 	/**
-	 * While alive, child processes get the .NET runtime the engine ships, as Epic's Build.bat (GetDotnetPath.bat) sets it up;
-	 * the editor's own environment is restored after. UnrealBuildTool.exe started directly looks only for a .NET installed on
-	 * the machine and exits at once ("You must install .NET to run this application") without one. Does nothing with
-	 * UE_USE_SYSTEM_DOTNET=1 (as Build.bat) or an engine without a runtime. The CLI's twin: unrealBuildEnvironment.
+	 * The newest dotnet.exe an engine for Windows ships, to run UnrealBuildTool.dll on as Epic's Build.bat does. Empty when it
+	 * ships none or the user chose the system's .NET (UE_USE_SYSTEM_DOTNET=1, as Build.bat allows).
 	 */
-	class UNREALMCPEDITOR_API FScopedEngineDotnet
-	{
-	public:
-		explicit FScopedEngineDotnet(const FString& EngineDir);
-		~FScopedEngineDotnet();
-		FScopedEngineDotnet(const FScopedEngineDotnet&) = delete;
-		FScopedEngineDotnet& operator=(const FScopedEngineDotnet&) = delete;
-
-	private:
-		TArray<TPair<FString, FString>> Previous; // name -> value before, empty when it was not set
-	};
-#endif
+	UNREALMCPEDITOR_API FString FindEngineDotnet(const FString& EngineDir);
 
 	/**
 	 * The one-line source-compile (UBT path) summary the agent reads: counts, return code and, when UBT failed, the

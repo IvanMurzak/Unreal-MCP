@@ -8,6 +8,7 @@
 
 #include "Dom/JsonObject.h"
 #include "Dom/JsonValue.h"
+#include "Misc/ComparisonUtility.h"
 #include "Misc/Paths.h"
 #include "Misc/App.h"
 #include "Misc/FileHelper.h"
@@ -76,64 +77,22 @@ namespace UnrealMcpSourceTools
 			|| Output.Contains(TEXT("linker command failed"), ESearchCase::CaseSensitive);
 	}
 
-#if PLATFORM_WINDOWS
-	/** The .NET runtime the engine ships for its x64 tools (UnrealBuildTool.exe is x64 on ARM64 too), newest first; empty when it has none. */
-	static FString FindEngineDotnetRoot(const FString& EngineDir)
+	FString FindEngineDotnet(const FString& EngineDir)
 	{
+		if (FPlatformMisc::GetEnvironmentVariable(TEXT("UE_USE_SYSTEM_DOTNET")) == TEXT("1"))
+			return FString();
 		const FString Bundled = FPaths::ConvertRelativePathToFull(EngineDir / TEXT("Binaries/ThirdParty/DotNet"));
 		TArray<FString> Versions;
 		IFileManager::Get().FindFiles(Versions, *(Bundled / TEXT("*")), /*Files*/ false, /*Directories*/ true);
-		Versions.Sort([](const FString& A, const FString& B)
-		{
-			TArray<FString> PartsA, PartsB;
-			A.ParseIntoArray(PartsA, TEXT("."));
-			B.ParseIntoArray(PartsB, TEXT("."));
-			for (int32 Index = 0; Index < FMath::Min(PartsA.Num(), PartsB.Num()); ++Index)
-			{
-				const int32 NumberA = FCString::Atoi(*PartsA[Index]), NumberB = FCString::Atoi(*PartsB[Index]);
-				if (NumberA != NumberB)
-					return NumberA > NumberB;
-			}
-			return PartsA.Num() > PartsB.Num();
-		});
+		Versions.Sort([](const FString& A, const FString& B) { return UE::ComparisonUtility::CompareNaturalOrder(A, B) > 0; });
 		for (const FString& Version : Versions)
 		{
-			FString Root = Bundled / Version / TEXT("win-x64");
-			if (FPaths::FileExists(Root / TEXT("dotnet.exe")))
-			{
-				FPaths::MakePlatformFilename(Root);
-				return Root;
-			}
+			const FString Dotnet = Bundled / Version / TEXT("win-x64/dotnet.exe"); // x64 runs on ARM64 too
+			if (FPaths::FileExists(Dotnet))
+				return Dotnet;
 		}
 		return FString();
 	}
-
-	FScopedEngineDotnet::FScopedEngineDotnet(const FString& EngineDir)
-	{
-		if (FPlatformMisc::GetEnvironmentVariable(TEXT("UE_USE_SYSTEM_DOTNET")) == TEXT("1"))
-			return;
-		const FString Root = FindEngineDotnetRoot(EngineDir);
-		if (Root.IsEmpty())
-			return;
-		auto Set = [this](const TCHAR* Name, const FString& Value)
-		{
-			Previous.Emplace(Name, FPlatformMisc::GetEnvironmentVariable(Name));
-			FPlatformMisc::SetEnvironmentVar(Name, *Value);
-		};
-		Set(TEXT("PATH"), Root + TEXT(";") + FPlatformMisc::GetEnvironmentVariable(TEXT("PATH")));
-		Set(TEXT("DOTNET_ROOT"), Root);
-		Set(TEXT("DOTNET_ROOT_X64"), Root);
-		Set(TEXT("DOTNET_MULTILEVEL_LOOKUP"), TEXT("0"));
-		Set(TEXT("DOTNET_ROLL_FORWARD"), TEXT("LatestMajor"));
-	}
-
-	FScopedEngineDotnet::~FScopedEngineDotnet()
-	{
-		// A null value removes the variable: one set to an empty string is not the same as none.
-		for (const TPair<FString, FString>& Variable : Previous)
-			FPlatformMisc::SetEnvironmentVar(*Variable.Key, Variable.Value.IsEmpty() ? nullptr : *Variable.Value);
-	}
-#endif
 
 	FString DescribeUbtResult(const FString& Target, int32 ErrorCount, int32 WarningCount, int32 ReturnCode, double Seconds, const FString& Output,
 		bool bReflectionChanged)
@@ -1179,21 +1138,28 @@ namespace UnrealMcpSourceTools
 						Params += FString::Printf(TEXT(" -ModuleWithSuffix=%s,%d"), *Module, Suffix);
 				}
 
+				FString Program = Ubt;
+#if PLATFORM_WINDOWS
+				// UnrealBuildTool.exe looks only for a .NET installed on the machine. As Epic's Build.bat, run its .dll on the
+				// .NET the engine ships (RunUBT.sh does this itself).
+				const FString EngineDotnet = FindEngineDotnet(FPaths::EngineDir());
+				const FString UbtDll = FPaths::ChangeExtension(Ubt, TEXT("dll"));
+				if (!EngineDotnet.IsEmpty() && FPaths::FileExists(UbtDll))
+				{
+					Program = EngineDotnet;
+					Params = FString::Printf(TEXT("\"%s\" %s"), *UbtDll, *Params);
+				}
+#endif
+
 				int32 ReturnCode = -1;
 				FString StdOut;
 				FString StdErr;
 				const double Start = FPlatformTime::Seconds();
-				bool bLaunched = false;
-				{
-#if PLATFORM_WINDOWS
-					const FScopedEngineDotnet EngineDotnet(FPaths::EngineDir()); // RunUBT.sh does this itself
-#endif
-					bLaunched = FPlatformProcess::ExecProcess(*Ubt, *Params, &ReturnCode, &StdOut, &StdErr);
-				}
+				const bool bLaunched = FPlatformProcess::ExecProcess(*Program, *Params, &ReturnCode, &StdOut, &StdErr);
 				const double Elapsed = FPlatformTime::Seconds() - Start;
 				if (!bLaunched)
 				{
-					return FUnrealMcpToolResult::Error(FString::Printf(TEXT("Failed to launch UnrealBuildTool '%s'."), *Ubt));
+					return FUnrealMcpToolResult::Error(FString::Printf(TEXT("Failed to launch UnrealBuildTool '%s'."), *Program));
 				}
 
 				const FString Combined = StdOut + TEXT("\n") + StdErr;
@@ -1216,8 +1182,6 @@ namespace UnrealMcpSourceTools
 				}
 
 				const bool bSuccess = (ReturnCode == 0);
-				// UBT can stop before it compiles (it did not start, a wrong target, Live Coding is active): zero compiler errors
-				// then means nothing was checked, not clean code.
 				const bool bCompiled = UbtCompiled(ReturnCode, ErrorCount, Combined);
 				const bool bCompileClean = bCompiled && (ErrorCount == 0);
 
