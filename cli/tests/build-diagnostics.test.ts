@@ -51,13 +51,30 @@ describe('Unreal build diagnostics', () => {
     const note = "D:\\Game\\Source\\Game\\Spin.cpp(9,33): note: see reference to function template instantiation 'TUniquePtr<FSpin>'";
     for (const line of [
       "C:\\UE_5.7\\Engine\\Source\\Runtime\\Core\\Public\\Templates\\UniquePtr.h(772,30): error C2280: 'FSpin::FSpin(void)': attempting to reference a deleted function",
-      '\t\treturn TUniquePtr<T>(new T(Forward<TArgs>(Args)...));',
+      'static_assert(sizeof(T));', // MSVC quotes the source as it is written
+      '^',
       note,
       '[3/5] Compile [x64] Other.cpp',
       'D:\\Game\\Source\\Game\\Other.cpp(1): note: not under an error',
     ]) d.line(line);
     const message = d.message(6, '');
     expect(message).toContain(`deleted function\n${note}\nFix the errors`);
+  });
+
+  it('gives the errors the room first and keeps both ends of a long chain of notes', () => {
+    const d = createUnrealBuildDiagnostics();
+    for (let i = 0; i < 12; i++) {
+      d.line(`D:\\G\\A.cpp(${i + 1},5): error C2665: 'F': no overloaded function`);
+      for (let n = 1; n <= 8; n++) d.line(`C:\\UE\\Engine\\T.h(${n}): note: ${i}-${n} ${'T<'.repeat(500)}`);
+    }
+    const message = d.message(6, '');
+    expect(message).toContain('12 errors:');
+    expect(message.match(/error C2665/g)).toHaveLength(12);
+    expect(message).not.toContain('more error');
+    expect(message).toContain('note: 0-5 ');
+    expect(message).not.toContain('note: 0-6 ');
+    expect(message).toContain('note: 0-8 ');
+    expect(message.length).toBeLessThan(6500);
   });
 
   it('words toolchain failures without blaming the source and falls back to the raw tail', () => {

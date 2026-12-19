@@ -144,15 +144,16 @@ describe('unreal-build', () => {
     const opens = () => lastBuildOpens(path.join(dir, 'Game'), path.join(dir, 'UE'), 'win32');
     beforeEach(() => {
       dir = makeTempDir();
-      for (const root of ['UE/Engine', 'Game', 'Game/Plugins/UnrealMCP', 'Game/Plugins/UnrealAINiagara']) write(root, '47537391');
-      fs.mkdirSync(path.join(dir, 'Game/Plugins/UnrealAINiagara/Source'));
+      for (const root of ['UE/Engine', 'Game', 'Game/Plugins/UnrealMCP', 'Game/Plugins/Marketplace/Other']) write(root, '47537391');
+      fs.mkdirSync(path.join(dir, 'Game/Plugins/Marketplace/Other/Source'));
       fs.mkdirSync(path.join(dir, 'Game/Plugins/ContentOnly'));
+      for (const name of ['Marketplace/Other/Other', 'ContentOnly/ContentOnly']) fs.writeFileSync(path.join(dir, 'Game/Plugins', `${name}.uplugin`), '{}');
     });
     afterEach(() => rmTempDir(dir));
 
     it('is true when every library is there and built for this engine', () => expect(opens()).toBe(true));
 
-    it.each(['Game', 'Game/Plugins/UnrealMCP', 'Game/Plugins/UnrealAINiagara'])('is false when %s does not fit', (root) => {
+    it.each(['Game', 'Game/Plugins/UnrealMCP', 'Game/Plugins/Marketplace/Other'])('is false when %s does not fit', (root) => {
       fs.rmSync(path.join(dir, root, 'Binaries/Win64/UnrealEditor-M.dll'));
       expect(opens()).toBe(false);
       write(root, '43139311'); // another engine

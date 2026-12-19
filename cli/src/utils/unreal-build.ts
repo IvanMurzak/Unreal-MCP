@@ -91,29 +91,37 @@ export function corePluginNeedsBuild(
 /**
  * `open --no-build` can start on an earlier build: every editor library of the project, of the core plugin and of the
  * project's other C++ plugins is there and was built for this engine. Otherwise the editor asks to rebuild them, which
- * is the build that just failed. (A disabled plugin that was never built only costs the hint.)
+ * is the build that just failed. (A disabled plugin that was never built only costs the hint.) Never throws.
  */
 export function lastBuildOpens(projectDir: string, engineRoot: string, platform: DesktopBuildPlatform): boolean {
-  const engine = readEditorModules(path.join(engineRoot, 'Engine'), platform)?.buildId;
   const plugins = path.join(projectDir, 'Plugins');
-  if (engine === undefined || !fs.existsSync(path.join(plugins, 'UnrealMCP'))) return false;
-  const nativePlugins = fs.readdirSync(plugins).filter((name) => name === 'UnrealMCP' || fs.existsSync(path.join(plugins, name, 'Source')));
-  return [projectDir, ...nativePlugins.map((name) => path.join(plugins, name))].every((root) => {
-    const built = readEditorModules(root, platform);
-    return built?.buildId === engine && built.libraries.every((library) => fs.existsSync(library));
-  });
+  try {
+    const engine = readEditorModules(path.join(engineRoot, 'Engine'), platform).buildId;
+    return [projectDir, path.join(plugins, 'UnrealMCP'), ...nativePluginDirs(plugins)].every((root) => {
+      const { buildId, libraries } = readEditorModules(root, platform);
+      return buildId !== undefined && buildId === engine && libraries.every((library) => fs.existsSync(library));
+    });
+  } catch {
+    return false;
+  }
+}
+
+/** The C++ plugins below a `Plugins` folder, at any depth, as the engine looks for them (through links too). */
+function nativePluginDirs(dir: string): string[] {
+  const names = fs.readdirSync(dir);
+  if (names.some((name) => name.toLowerCase().endsWith('.uplugin'))) return names.includes('Source') ? [dir] : [];
+  return names
+    .map((name) => path.join(dir, name))
+    .filter((child) => fs.statSync(child).isDirectory())
+    .flatMap(nativePluginDirs);
 }
 
 /** `<root>/Binaries/<platform>/UnrealEditor.modules`: the editor loads only libraries whose `BuildId` is its own. */
-function readEditorModules(root: string, platform: DesktopBuildPlatform): { buildId: string; libraries: string[] } | undefined {
+function readEditorModules(root: string, platform: DesktopBuildPlatform): { buildId?: string; libraries: string[] } {
   const dir = path.join(root, 'Binaries', BUILD_CONFIG[platform].pluginBinariesDir);
-  try {
-    const text = fs.readFileSync(path.join(dir, 'UnrealEditor.modules'), 'utf-8').replace(/^\uFEFF/, '');
-    const { BuildId, Modules } = JSON.parse(text) as { BuildId?: string; Modules?: Record<string, string> };
-    return BuildId ? { buildId: BuildId, libraries: Object.values(Modules ?? {}).map((file) => path.join(dir, file)) } : undefined;
-  } catch {
-    return undefined;
-  }
+  const text = fs.readFileSync(path.join(dir, 'UnrealEditor.modules'), 'utf-8').replace(/^\uFEFF/, '');
+  const { BuildId, Modules } = JSON.parse(text) as { BuildId?: string; Modules?: Record<string, string> };
+  return { buildId: BuildId, libraries: Object.values(Modules ?? {}).map((file) => path.join(dir, file)) };
 }
 
 export function projectHasNativeCode(projectDir: string): boolean {
