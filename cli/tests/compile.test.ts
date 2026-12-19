@@ -97,6 +97,14 @@ describe('compileProject', () => {
     expect(r.kind === 'failure' && r.message).toMatch(/^The project's running game \(PID 43\) uses Game: .*Close it first\.$/);
   });
 
+  it('names an editor and a game that both run as what they are', async () => {
+    const { projectDir, engineRoot } = fixture();
+    const uproject = path.join(projectDir, 'Game.uproject');
+    const rows = [{ pid: 43, commandLine: `"C:\\UE\\UnrealEditor.exe" "${uproject}" -game` }, { pid: 42, commandLine: `"C:\\UE\\UnrealEditor.exe" "${uproject}"` }];
+    const r = await compileProject({ ...base, projectDir, engineRoot, buildImpl: build([]).impl, listProcessesImpl: () => rows });
+    expect(r.kind === 'failure' && r.message).toMatch(/^An Unreal Editor has Game open \(pid 42\): .* The project's running game \(PID 43\) uses it too: close it as well\.$/);
+  });
+
   it('reports a missing project and a missing UnrealBuildTool', async () => {
     const { engineRoot } = fixture();
     const empty = makeTempDir();

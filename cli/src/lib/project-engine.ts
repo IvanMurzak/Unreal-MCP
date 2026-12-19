@@ -5,7 +5,7 @@ import * as fs from 'fs';
 import * as path from 'path';
 import { platform } from 'os';
 import { discoverEngine } from './engine.js';
-import { describeUnrealProcess, listProcesses, selectEditorProcesses, unrealProcessKind, type RunningProcess } from './close.js';
+import { describeUse, listProcesses, selectEditorProcesses, unrealProcessKind, type RunningProcess } from './close.js';
 import { readUProject, type UProjectInfo } from '../utils/project.js';
 
 export interface ProjectEngine {
@@ -107,13 +107,18 @@ export async function prepareStandaloneRun(
   }
   const editorPids = holders.map((p) => p.pid);
   if (editorPids.length === 0) return closedOwnedPid === undefined ? resolved : { ...resolved, closedOwnedPid };
+  const { projectName } = resolved.project;
+  const editors = holders.filter((p) => unrealProcessKind(p.commandLine) === 'editor');
+  const others = holders.filter((p) => !editors.includes(p));
+  const upper = (text: string): string => text.replace(/^./, (c) => c.toUpperCase());
   // The project's running game or a commandlet holds the same compiled modules, but `close` ends only an editor.
-  if (!holders.some((p) => unrealProcessKind(p.commandLine) === 'editor')) {
-    return { reason: 'project-open', message: `${holders.map(describeUnrealProcess).join(', ').replace(/^./, (c) => c.toUpperCase())} uses ${resolved.project.projectName}: ${why}. Close it first.`, editorPids };
+  if (editors.length === 0) {
+    return { reason: 'project-open', message: `${upper(describeUse(others))} ${projectName}: ${why}. Close ${others.length > 1 ? 'them' : 'it'} first.`, editorPids };
   }
+  const alsoUsed = others.length > 0 ? ` ${upper(describeUse(others))} it too: close ${others.length > 1 ? 'them' : 'it'} as well.` : '';
   return {
     reason: 'project-open',
-    message: `An Unreal Editor has ${resolved.project.projectName} open (pid ${editorPids.join(', ')}): ${why}. ${PROJECT_OPEN_HINT}`,
+    message: `An Unreal Editor has ${projectName} open (pid ${editors.map((p) => p.pid).join(', ')}): ${why}. ${PROJECT_OPEN_HINT}${alsoUsed}`,
     editorPids,
   };
 }

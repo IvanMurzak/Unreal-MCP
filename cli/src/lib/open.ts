@@ -10,7 +10,7 @@ import { discoverEngine, invalidateCachedEngine } from './engine.js';
 import { readUProject } from '../utils/project.js';
 import { asError } from '../utils/error.js';
 import { emitProgress, pidSuffix } from './progress.js';
-import { describeUnrealProcess, listProcesses, selectEditorProcesses, type RunningProcess } from './close.js';
+import { describeUse, listProcesses, selectEditorProcesses, type RunningProcess } from './close.js';
 import {
   tryDismissUnrealStartupDialog,
   type DismissOutcome,
@@ -298,7 +298,7 @@ export async function maybeBuildBeforeOpen(
       : '';
     // A running game or commandlet has the project's modules loaded (Windows locks them): name it.
     const holders = selectEditorProcesses((opts.listProcessesImpl ?? listProcesses)(), opts.projectDir, opts.uprojectPath);
-    const held = holders.length > 0 ? `\n${holders.map(describeUnrealProcess).join(', ')} uses the project's compiled modules: if a file was in use, close it and try again.` : '';
+    const held = holders.length > 0 ? `\n${describeUse(holders).replace(/^./, (c) => c.toUpperCase())} the project's compiled modules: if a file was in use, close what holds it and try again.` : '';
     throw new PreLaunchBuildError(`Pre-launch build failed: ${asError(err).message}${held}${lastGood}`);
   }
 }
