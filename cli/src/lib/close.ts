@@ -2,13 +2,26 @@
 // Process discovery + kill are injectable so the matching logic is unit-
 // testable without touching real processes. Library-safe.
 
+import * as fs from 'fs';
 import * as path from 'path';
 import { execFileSync } from 'child_process';
 import { platform } from 'os';
+import { commandLineFileArgs, commandLineFlagValues } from '@baizor/gamedev-cli-core';
 import { findUProjectFile } from '../utils/project.js';
 import { asError } from '../utils/error.js';
 import { emitProgress } from './progress.js';
 import type { ProgressCallback } from './types.js';
+
+/** The user's locale when it is a UTF-8 one (on macOS also the bare `UTF-8` Terminal sets), else a UTF-8 one of ours. */
+export function psEnv(env: NodeJS.ProcessEnv, mac: boolean): NodeJS.ProcessEnv {
+  const locale = env.LC_ALL || env.LC_CTYPE || env.LANG || '';
+  return (mac ? /utf-?8/i : /\.utf-?8/i).test(locale) ? env : { ...env, LC_ALL: mac ? 'en_US.UTF-8' : 'C.UTF-8' };
+}
+/**
+ * Windows PowerShell writes its own code page, which loses the names in another script: ask for UTF-8 first. Always with
+ * `windowsHide` (a console of its own): the setting outlives PowerShell in a shared one, so the user's would stay on UTF-8.
+ */
+const POWERSHELL_UTF8 = '[Console]::OutputEncoding = [Text.UTF8Encoding]::new($false); ';
 
 export interface RunningProcess {
   pid: number;
@@ -45,9 +58,11 @@ export interface CloseFailure {
 export type CloseResult = CloseSuccess | CloseFailure;
 
 /**
- * Select the editor processes whose command line references both the
- * `.uproject` (or its directory) AND an `UnrealEditor` binary. Pure —
- * exported for tests.
+ * Select EVERY `UnrealEditor` process whose command line references the
+ * `.uproject` (or its directory): the editor, and also a game (`-game`,
+ * `-server`) or a commandlet of the project, which run the same binary and
+ * hold the same compiled modules. Asked before those files change; what a
+ * person has open is {@link selectOpenEditors}. Pure — exported for tests.
  */
 export function selectEditorProcesses(
   processes: RunningProcess[],
@@ -65,6 +80,66 @@ export function selectEditorProcesses(
     if (fileNeedle && cmd.includes(fileNeedle)) return true;
     return containsDirBounded(cmd, dirNeedle);
   });
+}
+
+/**
+ * The program a command line starts. Without quotes (`ps`) a folder may be called `UnrealEditor 5`, so it is the first
+ * path segment `UnrealEditor…` that an argument follows.
+ */
+function unrealProgram(commandLine: string): string {
+  const quoted = /^\s*"[^"]*"/.exec(commandLine);
+  if (quoted) return quoted[0];
+  const candidates = [...commandLine.matchAll(/(?:^|[\\/\s])UnrealEditor[^\s\\/]*(?=\s|$)/gi)].map((m) => commandLine.slice(0, m.index + m[0].length));
+  return candidates.find((c) => /^(?:\s+[-/"]|\s*$)/.test(commandLine.slice(c.length))) ?? candidates[0] ?? '';
+}
+
+/** The `.uproject` argument as an unquoted command line writes it, when it holds spaces (its words may look like options). */
+function spacedProject(args: string): string | undefined {
+  const files = commandLineFileArgs(args, '.uproject').filter((file) => path.isAbsolute(file) && !args.includes(`"${file}"`)).sort((a, b) => b.length - a.length);
+  const file = files.find((candidate) => fs.existsSync(candidate)) ?? files.at(-1);
+  return file !== undefined && /\s/.test(file) ? file : undefined;
+}
+
+/**
+ * What an `UnrealEditor` command line runs: the editor (a CLI session's windowless one and a plain console `-Cmd` one
+ * too), the project's game, or a `commandlet`: any run with a job that ends by itself, so also automation tests and a
+ * console run of a script.
+ */
+export function unrealProcessKind(commandLine: string): 'editor' | 'game' | 'commandlet' {
+  const program = unrealProgram(commandLine);
+  const line = commandLine.slice(program.length);
+  const project = spacedProject(line);
+  // A quoted argument counts as one option or none: a path may hold words that look like options ("D:\\My -game stuff",
+  // "-ExecCmds=a -game b").
+  const args = (project === undefined ? line : line.split(project).join(' '))
+    .replace(/"([^"]*)"/g, (_, text: string) => (text.startsWith('-') ? ` ${text.split(/\s/, 1)[0]} ` : ' '));
+  if (/(?:^|\s)-(?:game|server)(?=\s|$)/i.test(args)) return 'game';
+  // `-ExecCmds=stat fps,Automation RunTests X`, with the quotes around the value, the whole argument or nothing.
+  const execCmds = commandLineFlagValues(line, '-ExecCmds')[0]?.split('"', 1)[0] ?? '';
+  if (/(?:^|[,;|])\s*Automation\b/i.test(execCmds) || /(?:^|\s)-(?:run=|ReportExportPath=)/i.test(args)) return 'commandlet';
+  const consoleRun = /-Cmd(?:\.exe)?"?\s*$/i.test(program) && /(?:^|\s)-(?:ExecCmds|ExecutePythonScript)=/i.test(args);
+  return consoleRun ? 'commandlet' : 'editor';
+}
+
+/** The project's open EDITORS among {@link selectEditorProcesses} (a CLI session's windowless one included). */
+export function selectOpenEditors(
+  processes: RunningProcess[],
+  projectDir: string,
+  uprojectPath: string | null,
+): RunningProcess[] {
+  return selectEditorProcesses(processes, projectDir, uprojectPath).filter((p) => unrealProcessKind(p.commandLine) === 'editor');
+}
+
+/** A process that holds the project, as a message names it. */
+export function describeUnrealProcess(p: RunningProcess): string {
+  const kind = unrealProcessKind(p.commandLine);
+  return `${kind === 'editor' ? 'the Unreal Editor' : kind === 'game' ? "the project's running game" : 'the Unreal commandlet'} (PID ${p.pid})`;
+}
+
+/** "the Unreal Editor (PID 1) and the project's running game (PID 2) use". */
+export function describeUse(holders: readonly RunningProcess[]): string {
+  const names = holders.map(describeUnrealProcess);
+  return names.length === 1 ? `${names[0]} uses` : `${names.slice(0, -1).join(', ')} and ${names.at(-1)} use`;
 }
 
 /**
@@ -102,7 +177,8 @@ export async function close(opts: CloseOptions = {}): Promise<CloseResult> {
     emitProgress(opts.onProgress, { phase: 'start', message: `Closing Unreal Editor for ${projectDir}` });
 
     const processes = opts.listProcessesImpl ? opts.listProcessesImpl() : listProcesses(os);
-    const matches = selectEditorProcesses(processes, projectDir, uprojectPath);
+    // Never the project's running game or a cook: closing the editor must not end them.
+    const matches = selectOpenEditors(processes, projectDir, uprojectPath);
 
     if (matches.length === 0) {
       emitProgress(opts.onProgress, { phase: 'done', message: 'No running editor matched this project.' });
@@ -144,13 +220,13 @@ export function listProcesses(os: NodeJS.Platform = platform() as NodeJS.Platfor
           '-NonInteractive',
           '-Command',
           // Filtered by the CIM query itself: no per-process objects for the rest of the system.
-          "Get-CimInstance Win32_Process -Filter \"Name LIKE 'UnrealEditor%'\" -Property ProcessId,CommandLine | ForEach-Object { \"$($_.ProcessId)|$($_.CommandLine)\" }",
+          POWERSHELL_UTF8 + "Get-CimInstance Win32_Process -Filter \"Name LIKE 'UnrealEditor%'\" -Property ProcessId,CommandLine | ForEach-Object { \"$($_.ProcessId)|$($_.CommandLine)\" }",
         ],
-        { encoding: 'utf-8', timeout: 30000 },
+        { encoding: 'utf-8', timeout: 30000, windowsHide: true },
       );
       return parseProcLines(out, '|');
     }
-    const out = execFileSync('ps', ['-axo', 'pid=,command='], { encoding: 'utf-8', timeout: 30000 });
+    const out = execFileSync('ps', ['-axo', 'pid=,command='], { env: psEnv(process.env, os === 'darwin'), encoding: 'utf-8', timeout: 30000 });
     return out
       .split(/\r?\n/)
       .map((line) => line.trim())

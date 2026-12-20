@@ -10,6 +10,7 @@ import { discoverEngine, invalidateCachedEngine } from './engine.js';
 import { readUProject } from '../utils/project.js';
 import { asError } from '../utils/error.js';
 import { emitProgress, pidSuffix } from './progress.js';
+import { describeUse, listProcesses, selectEditorProcesses, type RunningProcess } from './close.js';
 import {
   tryDismissUnrealStartupDialog,
   type DismissOutcome,
@@ -253,6 +254,8 @@ export interface PreLaunchBuildOptions {
   build?: boolean;
   buildImpl?: (step: UbtBuildStep) => Promise<void>;
   onProgress?: OpenProjectOptions['onProgress'];
+  /** Test seam: the processes that may hold the files a failed build could not replace. */
+  listProcessesImpl?: () => RunningProcess[];
 }
 
 /** Compile native modules before a launch when the project or the core plugin needs it (desktop only). */
@@ -293,7 +296,10 @@ export async function maybeBuildBeforeOpen(
     const lastGood = lastBuildOpens(opts.projectDir, opts.engineRoot, hostPlatform)
       ? '\nThe editor can still open on the last successful build (for example to fix the code with the MCP tools): run again with --no-build.'
       : '';
-    throw new PreLaunchBuildError(`Pre-launch build failed: ${asError(err).message}${lastGood}`);
+    // A running game or commandlet has the project's modules loaded (Windows locks them): name it.
+    const holders = selectEditorProcesses((opts.listProcessesImpl ?? listProcesses)(), opts.projectDir, opts.uprojectPath);
+    const held = holders.length > 0 ? `\n${describeUse(holders).replace(/^./, (c) => c.toUpperCase())} the project's compiled modules: if a file was in use, close what holds it and try again.` : '';
+    throw new PreLaunchBuildError(`Pre-launch build failed: ${asError(err).message}${held}${lastGood}`);
   }
 }
 

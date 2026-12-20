@@ -12,7 +12,7 @@ import { asError } from '../utils/error.js';
 import { blockingDialogOfProject } from './editor-modal.js';
 import { listEditorDialogs } from './editor-dialogs.js';
 import { editorsWritingProjectLog, zenPortConflictOfProject, type ZenPortConflict } from './editor-zen.js';
-import { listProcesses, selectEditorProcesses } from './close.js';
+import { listProcesses, selectOpenEditors } from './close.js';
 import type { StatusOptions, StatusReport } from './types.js';
 
 /**
@@ -49,7 +49,7 @@ export async function getStatus(opts: StatusOptions = {}): Promise<StatusReport>
         pluginInstalled,
       };
       if (opts.detectEditor !== false) {
-        const editors = selectEditorProcesses((opts.listProcessesImpl ?? listProcesses)(), uproject.projectDir, uproject.uprojectPath);
+        const editors = selectOpenEditors((opts.listProcessesImpl ?? listProcesses)(), uproject.projectDir, uproject.uprojectPath);
         const pids = editors.map((p) => p.pid);
         // A new editor starts a new log: the project log speaks for a dialog only while an editor that writes it runs
         // (one started with -abslog, e.g. a `test` run, writes elsewhere and leaves an older log behind).
