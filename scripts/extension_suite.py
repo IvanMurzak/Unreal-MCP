@@ -15,6 +15,7 @@ import signal
 import socket
 import subprocess
 import sys
+import textwrap
 import time
 
 import connection_smoke as smoke
@@ -296,11 +297,15 @@ def automation(engine: Path, project: Path, selected: list[str], timeout: int,
                                   start_new_session=NEW_SESSION)
         print(f"Started ONE owned editor PID {editor.pid}; report {report}", flush=True)
         deadline = time.monotonic() + timeout
-        while not (report / "index.json").exists():
+
+        def check_waiting(stage: str) -> None:
             if editor.poll() is not None:
-                raise ValueError(f"Editor {editor_state(editor)} without Automation report: {report}")
+                raise ValueError(f"Editor {editor_state(editor)} {stage}")
             if time.monotonic() > deadline:
-                raise ValueError(f"Editor timed out after {timeout} s without Automation report: {report}")
+                raise ValueError(f"Editor timed out after {timeout} s {stage}")
+
+        while not (report / "index.json").exists():
+            check_waiting(f"without Automation report: {report}")
             time.sleep(1)
         while True:
             try:
@@ -314,10 +319,7 @@ def automation(engine: Path, project: Path, selected: list[str], timeout: int,
             # Reuse this SAME editor, server and sidecar for every preserved E2E check.
             url = f"http://localhost:{port}"
             while True:
-                if editor.poll() is not None:
-                    raise ValueError(f"Editor {editor_state(editor)} before E2E")
-                if time.monotonic() > deadline:
-                    raise ValueError(f"Editor/MCP connection timed out before E2E ({timeout} s for the whole run)")
+                check_waiting("before the MCP connection for E2E")
                 try:
                     status, sid = smoke.mcp_initialize(url + "/mcp", None)
                     tools = smoke.mcp_list_tools(url + "/mcp", None, sid) if status == 200 else []
@@ -338,10 +340,9 @@ def automation(engine: Path, project: Path, selected: list[str], timeout: int,
         # The job log is all a chain run keeps (it uploads no report folder). The prefix stops the runner from
         # reading a log line as a workflow command (::error::, ##[group]).
         if editor:
-            print(f"Editor PID {editor.pid} {editor_state(editor)}; last {LOG_TAIL} lines of {report / 'editor.log'}:")
-            for line in smoke.tail(report / "editor.log", LOG_TAIL).splitlines():
-                print(f"editor.log| {line}")
-            sys.stdout.flush()
+            print(f"Editor PID {editor.pid} {editor_state(editor)}; last {LOG_TAIL} lines of {report / 'editor.log'}:",
+                  textwrap.indent(smoke.tail(report / "editor.log", LOG_TAIL), "editor.log| ", lambda _: True),
+                  sep="\n", flush=True)
         raise
     finally:
         if editor:
