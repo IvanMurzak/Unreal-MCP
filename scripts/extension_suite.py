@@ -337,11 +337,12 @@ def automation(engine: Path, project: Path, selected: list[str], timeout: int,
         result.update(editorLaunches=1, editorPid=editor.pid, report=str(report))
         return result
     except Exception:
-        # The job log is all a chain run keeps (it uploads no report folder). The prefix stops the runner from
-        # reading a log line as a workflow command (::error::, ##[group]).
+        # The job log is all a chain run keeps (it uploads no report folder). The runner must not read
+        # a log line as a workflow command: `::x::` counts only at the line start (the prefix), `##[x]` anywhere.
         if editor:
+            log = smoke.tail(report / "editor.log", LOG_TAIL).replace("##[", "## [")
             print(f"Editor PID {editor.pid} {editor_state(editor)}; last {LOG_TAIL} lines of {report / 'editor.log'}:",
-                  textwrap.indent(smoke.tail(report / "editor.log", LOG_TAIL), "editor.log| ", lambda _: True),
+                  textwrap.indent(log, "editor.log| ", lambda _: True),
                   sep="\n", flush=True)
         raise
     finally:
