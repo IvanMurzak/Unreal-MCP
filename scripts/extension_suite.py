@@ -15,8 +15,10 @@ import signal
 import socket
 import subprocess
 import sys
+import textwrap
 import time
 
+import connection_smoke as smoke
 from extension_release import components as extensions, supports_engine
 from ue_machine_lock import machine_lock
 import ubt_conflict
@@ -34,6 +36,7 @@ else:
     UE_PLATFORM, UE_BUILD, UE_EDITOR = "Linux", "Engine/Build/BatchFiles/Linux/Build.sh", "Engine/Binaries/Linux/UnrealEditor-Cmd"
 # POSIX: owned processes lead their own process group, so kill_owned can stop the whole tree.
 NEW_SESSION = os.name != "nt"
+LOG_TAIL = 100  # editor.log lines a failed run prints
 
 
 def sync_template(template: Path, dest: Path) -> None:
@@ -244,6 +247,14 @@ def kill_owned(process: subprocess.Popen) -> None:
     process.wait(timeout=30)
 
 
+def editor_state(editor: subprocess.Popen) -> str:
+    """'still running', or the exit code with its meaning: a POSIX signal, or the hex NTSTATUS of a Windows crash."""
+    code = editor.poll()
+    if code is None:
+        return "still running"
+    return f"exited with code {code} ({signal.strsignal(-code) if code < 0 else hex(code)})"
+
+
 def automation(engine: Path, project: Path, selected: list[str], timeout: int,
                server: Path | None = None, bridge: Path | None = None, result_file: Path | None = None, *,
                zen_dir: Path) -> dict:
@@ -262,7 +273,6 @@ def automation(engine: Path, project: Path, selected: list[str], timeout: int,
     if server:
         if not bridge or not server.is_file() or not bridge.is_file():
             raise ValueError("Live E2E needs existing --server and --bridge binaries")
-        import connection_smoke as smoke
         with socket.socket() as sock:
             sock.bind(("127.0.0.1", 0))
             port = sock.getsockname()[1]
@@ -287,9 +297,15 @@ def automation(engine: Path, project: Path, selected: list[str], timeout: int,
                                   start_new_session=NEW_SESSION)
         print(f"Started ONE owned editor PID {editor.pid}; report {report}", flush=True)
         deadline = time.monotonic() + timeout
+
+        def check_waiting(stage: str) -> None:
+            if editor.poll() is not None:
+                raise ValueError(f"Editor {editor_state(editor)} {stage}")
+            if time.monotonic() > deadline:
+                raise ValueError(f"Editor timed out after {timeout} s {stage}")
+
         while not (report / "index.json").exists():
-            if editor.poll() is not None or time.monotonic() > deadline:
-                raise ValueError(f"Editor exited or timed out without Automation report: {report}")
+            check_waiting(f"without Automation report: {report}")
             time.sleep(1)
         while True:
             try:
@@ -303,8 +319,7 @@ def automation(engine: Path, project: Path, selected: list[str], timeout: int,
             # Reuse this SAME editor, server and sidecar for every preserved E2E check.
             url = f"http://localhost:{port}"
             while True:
-                if editor.poll() is not None or time.monotonic() > deadline:
-                    raise ValueError("Editor/MCP connection failed before E2E")
+                check_waiting("before the MCP connection for E2E")
                 try:
                     status, sid = smoke.mcp_initialize(url + "/mcp", None)
                     tools = smoke.mcp_list_tools(url + "/mcp", None, sid) if status == 200 else []
@@ -321,6 +336,15 @@ def automation(engine: Path, project: Path, selected: list[str], timeout: int,
             result["e2e"] = "passed"
         result.update(editorLaunches=1, editorPid=editor.pid, report=str(report))
         return result
+    except Exception:
+        # The job log is all a chain run keeps (it uploads no report folder). The runner must not read
+        # a log line as a workflow command: `::x::` counts only at the line start (the prefix), `##[x]` anywhere.
+        if editor:
+            log = smoke.tail(report / "editor.log", LOG_TAIL).replace("##[", "## [")
+            print(f"Editor PID {editor.pid} {editor_state(editor)}; last {LOG_TAIL} lines of {report / 'editor.log'}:",
+                  textwrap.indent(log, "editor.log| ", lambda _: True),
+                  sep="\n", flush=True)
+        raise
     finally:
         if editor:
             kill_owned(editor)
@@ -331,6 +355,7 @@ def automation(engine: Path, project: Path, selected: list[str], timeout: int,
 
 
 def main() -> int:
+    smoke._ascii_safe_stdio()  # a redirected Windows stdout is cp1252: an editor.log line must not fail its own print
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--engine", type=Path, required=True)
     parser.add_argument("--output", type=Path, default=default_output())

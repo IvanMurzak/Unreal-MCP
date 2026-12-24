@@ -69,7 +69,8 @@ must exist, all tests must complete successfully, and every expected suite must 
 inventory entries for new extensions. A missing report, crash, missing suite or incomplete execution
 fails. The runner records editor PID/launch count and stops its own editor/server process trees in
 `finally`, including failures. Per-profile logs, Automation reports and `suite-result.json` remain for
-review. Headless NullRHI coverage does not replace rendering checks. One shared process cannot prove
+review. When the editor phase fails, the job log itself gets the editor's state (exit code, or still
+running) and the last 100 lines of `editor.log`: chain runs upload no report. Headless NullRHI coverage does not replace rendering checks. One shared process cannot prove
 runtime startup in the absence of every other plugin; isolated compilation proves build independence.
 
 ## Independent versions and packages
