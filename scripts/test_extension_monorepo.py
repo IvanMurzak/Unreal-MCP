@@ -1,7 +1,11 @@
+import contextlib
 import copy
+import io
 import json
+import os
 import re
 from pathlib import Path
+import sys
 import tempfile
 import unittest
 from unittest.mock import patch
@@ -475,6 +479,43 @@ class MonorepoTests(unittest.TestCase):
             with patch.object(suite, 'machine_lock'), patch.object(suite, 'build', lambda *a: self.fail('built before the argument error')), \
                     patch.object(suite.sys, 'argv', argv), patch('sys.stderr'), self.assertRaises(SystemExit):
                 suite.main()
+
+
+class EditorFailureTests(unittest.TestCase):
+    """automation() with a Python script in place of the editor: what a run without a report leaves in the job log."""
+
+    def run_editor(self, body: str, timeout: int = 60) -> tuple[str, str]:
+        popen = suite.subprocess.Popen
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            fake = root / 'editor.py'
+            fake.write_text('import os, sys, time\n'
+                            'log = next(a.split("=", 1)[1] for a in sys.argv if a.startswith("-abslog="))\n' + body, encoding='utf-8')
+            out = io.StringIO()
+            with patch.object(suite.subprocess, 'Popen', lambda command, **k: popen([sys.executable, str(fake), *command[1:]], **k)), \
+                    contextlib.redirect_stdout(out), self.assertRaises(ValueError) as raised:
+                suite.automation(root, root / 'Host.uproject', [], timeout, zen_dir=root / 'zen')
+            return str(raised.exception), out.getvalue()
+
+    def test_an_exit_without_a_report_names_the_code_and_prints_the_log_tail(self):
+        error, out = self.run_editor('open(log, "w").write("".join(f"::error::line {i}\\n" for i in range(150)))\nsys.exit(3)\n')
+        self.assertIn('Editor exited with code 3 (0x3) without Automation report', error)
+        self.assertIn('exited with code 3 (0x3); last 100 lines of', out)
+        printed = [line for line in out.splitlines() if 'line ' in line]
+        self.assertEqual(printed, [f'editor.log| ::error::line {i}' for i in range(50, 150)])
+
+    @unittest.skipIf(os.name == 'nt', 'POSIX signals')
+    def test_a_crash_signal_is_named_and_a_missing_log_does_not_hide_the_failure(self):
+        error, out = self.run_editor('os.kill(os.getpid(), 9)\n')
+        self.assertIn('Editor exited with code -9 (Killed)', error)
+        self.assertIn('editor.log| (log not readable yet)', out)
+
+    def test_a_timeout_is_not_reported_as_an_exit(self):
+        error, out = self.run_editor('open(log, "w").write("Loading\\n")\ntime.sleep(60)\n', timeout=2)
+        self.assertIn('Editor timed out after 2 s without Automation report', error)
+        self.assertIn('still running; last 100 lines', out)
+        self.assertIn('editor.log| Loading', out)
+
 
 if __name__ == '__main__':
     unittest.main()
