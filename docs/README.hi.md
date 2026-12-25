@@ -145,7 +145,7 @@ Local में default रूप से auth क्यों नहीं: serv
 
 </details>
 
-<a id="what-the-cloud-relay-sees"></a>**Cloud relay क्या देखता है।** Cloud mode में tool calls ai-game.dev के MCP relay से होकर जाते हैं। Relay stateless है: वह tool calls को आपके AI client और editor के बीच route करता है, उनके content को न inspect करता है न store करता है, और आपकी conversations, source code, project files, assets या scene data collect नहीं करता। वह request metadata (client IP address, timestamp और duration, status code और request path, tool name, request और response size) और MCP event metadata (event type, timing, status, session identifiers, tool, prompt या resource का नाम, और error details) record करता है। Request logs और MCP events मुख्य रूप से एक rolling 90-day window के भीतर इस्तेमाल होते हैं; policy किसी तय उम्र पर automatic deletion की guarantee नहीं देती। Details: [Privacy Policy](https://ai-game.dev/legal/privacy)।
+<a id="what-the-cloud-relay-sees"></a>**Cloud relay क्या देखता है।** Cloud mode में tool calls ai-game.dev के MCP relay से होकर जाते हैं। MCP रिले आपके AI असिस्टेंट और एडिटर के बीच टूल कॉल आगे भेजता है। हम तकनीकी इवेंट दर्ज करते हैं, और त्रुटि विवरण में प्रोजेक्ट की सामग्री के अंश हो सकते हैं। वह request metadata (client IP address, timestamp और duration, status code और request path, tool name, request और response size) और MCP event metadata (event type, timing, status, session identifiers, tool, prompt या resource का नाम, और error details) record करता है। Request logs और MCP events मुख्य रूप से एक rolling 90-day window के भीतर इस्तेमाल होते हैं; policy किसी तय उम्र पर automatic deletion की guarantee नहीं देती। Details: [Privacy Policy](https://ai-game.dev/legal/privacy)।
 
 `install-plugin` CLI version से मेल खाने वाला signed plugin source release download करता है।
 
@@ -239,7 +239,7 @@ unreal-mcp-cli test ./MyGame
 
 - **Plugin ↔ sidecar:** plugin एक loopback TCP port पर सुनता है; sidecar stdin से भेजे गए one-shot token के साथ उससे जुड़ता है (कभी command line पर नहीं, कभी log में नहीं)।
 - **Local server:** `gamedev-mcp-server` default रूप से loopback पर bind होता है और जिस request का `Origin` allowed नहीं, उसे `403` देता है (DNS-rebinding से बचाव)। Loopback पर plugin उसे बिना authentication start करता है, जब तक आप token न चुनें (`UNREAL_MCP_AUTH_OPTION`, `UNREAL_MCP_TOKEN`)। Server options: [hosting और authentication](https://github.com/IvanMurzak/GameDev-MCP-Server/blob/main/docs/hosting.md)।
-- **Cloud:** agent OAuth से sign in करता है या per-project key इस्तेमाल करता है, जिसे आप `setup-mcp --regenerate-key` से बदल सकते हैं। Relay stateless है और tool calls का content store नहीं करता; वह request और MCP event metadata record करता है ([details](#what-the-cloud-relay-sees))।
+- **Cloud:** agent OAuth से sign in करता है या per-project key इस्तेमाल करता है, जिसे आप `setup-mcp --regenerate-key` से बदल सकते हैं। MCP रिले टूल कॉल आगे भेजता है। त्रुटि लॉग में प्रोजेक्ट की सामग्री के अंश हो सकते हैं ([details](#what-the-cloud-relay-sees))।
 - **Tools क्या कर सकते हैं:** `<Project>/Source/` के नीचे files edit करना, console commands और editor Python चलाना, कोई भी reflected property बदलना।
 - **उन पर नियंत्रण:**
   - **Whitelist** (hard limit): `UNREAL_MCP_TOOLS` सिर्फ़ सूची वाले tools देता है; कोई और tool न list होता है, न call हो सकता है।

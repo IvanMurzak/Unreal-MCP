@@ -145,7 +145,7 @@ unreal-mcp-cli configure -p ./MyGame --mode Custom --auth required --token <secr
 
 </details>
 
-<a id="what-the-cloud-relay-sees"></a>**云端中继能看到什么。**在 Cloud 模式下，工具调用经过 ai-game.dev 的 MCP 中继。该中继是无状态的：它在你的 AI 客户端和编辑器之间转发工具调用，不检查也不保存其内容，也不收集你的对话、源代码、项目文件、资源或场景数据。它会记录请求元数据（客户端 IP 地址、时间戳和耗时、状态码和请求路径、工具名称、请求和响应大小）以及 MCP 事件元数据（事件类型、时间、状态、会话标识、所涉及的工具/提示词/资源名称以及错误详情）。请求日志和 MCP 事件主要在滚动的 90 天窗口内使用；隐私政策不保证在固定期限后自动删除。详情：[隐私政策](https://ai-game.dev/legal/privacy)。
+<a id="what-the-cloud-relay-sees"></a>**云端中继能看到什么。**在 Cloud 模式下，工具调用经过 ai-game.dev 的 MCP 中继。MCP 中继在你的 AI 助手和编辑器之间转发工具调用。我们会记录技术事件，错误详情可能包含项目内容的片段。它会记录请求元数据（客户端 IP 地址、时间戳和耗时、状态码和请求路径、工具名称、请求和响应大小）以及 MCP 事件元数据（事件类型、时间、状态、会话标识、所涉及的工具/提示词/资源名称以及错误详情）。请求日志和 MCP 事件主要在滚动的 90 天窗口内使用；隐私政策不保证在固定期限后自动删除。详情：[隐私政策](https://ai-game.dev/legal/privacy)。
 
 `install-plugin` 会下载与 CLI 版本相匹配的已签名插件源码发布包。
 
@@ -239,7 +239,7 @@ unreal-mcp-cli test ./MyGame
 
 - **插件 ↔ sidecar：**插件监听一个 loopback TCP 端口；sidecar 用通过 stdin 传入的一次性令牌连接它（从不出现在命令行中，也从不写入日志）。
 - **本地服务器：**`gamedev-mcp-server` 默认只绑定 loopback，对 `Origin` 不被允许的请求返回 `403`（防御 DNS 重绑定）。在 loopback 上，除非你选择令牌（`UNREAL_MCP_AUTH_OPTION`、`UNREAL_MCP_TOKEN`），插件会以无认证方式启动它。服务器选项：[托管与认证](https://github.com/IvanMurzak/GameDev-MCP-Server/blob/main/docs/hosting.md)。
-- **Cloud：**智能体通过 OAuth 登录，或使用按项目的密钥，可用 `setup-mcp --regenerate-key` 更换。中继是无状态的，不保存工具调用内容；它会记录请求和 MCP 事件元数据（[详情](#what-the-cloud-relay-sees)）。
+- **Cloud：**智能体通过 OAuth 登录，或使用按项目的密钥，可用 `setup-mcp --regenerate-key` 更换。MCP 中继转发工具调用。错误日志可能包含项目内容的片段（[详情](#what-the-cloud-relay-sees)）。
 - **工具能做什么：**编辑 `<Project>/Source/` 下的文件，运行控制台命令和编辑器 Python，修改任何反射属性。
 - **对工具的控制：**
   - **白名单**（硬限制）：`UNREAL_MCP_TOOLS` 只提供列出的工具；其他工具既不会列出，也无法调用。
