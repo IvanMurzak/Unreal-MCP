@@ -530,7 +530,7 @@ class SlowStopTests(unittest.TestCase):
     def setUp(self):
         self.process = subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(60)'], start_new_session=suite.NEW_SESSION)
         self.addCleanup(self.process.wait)
-        self.addCleanup(self.process.kill)
+        self.addCleanup(suite.kill_owned, self.process)
         self.out = io.StringIO()
 
     def never_ends(self):
@@ -541,6 +541,19 @@ class SlowStopTests(unittest.TestCase):
             suite.kill_owned(self.process)
         wait.assert_called_once_with(timeout=suite.STOP_SECONDS)
         self.assertIn(f'owned process {self.process.pid} is still running {suite.STOP_SECONDS} s after its kill', self.out.getvalue())
+
+    def test_a_refused_kill_does_not_raise(self):
+        # Windows refuses to kill a process that is already terminating, macOS a group whose leader only waits to be reaped.
+        failed = subprocess.CompletedProcess([], 1, b'', b'')
+        with self.never_ends(), contextlib.redirect_stdout(self.out), \
+                patch.object(suite.subprocess, 'run', return_value=failed), \
+                patch.object(self.process, 'kill', side_effect=PermissionError), \
+                patch.object(suite.os, 'killpg', side_effect=PermissionError, create=True), \
+                patch.object(suite.signal, 'SIGKILL', 9, create=True):
+            for new_session in (True, False):
+                with self.subTest(new_session=new_session), patch.object(suite, 'NEW_SESSION', new_session):
+                    suite.kill_owned(self.process)
+        self.assertEqual(self.out.getvalue().count('is still running'), 2)
 
     def test_a_good_report_still_passes(self):
         popen = subprocess.Popen

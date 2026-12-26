@@ -240,13 +240,16 @@ def kill_owned(process: subprocess.Popen) -> None:
         # Even after the leader exited: its group (e.g. ShaderCompileWorker) may still be alive.
         try:
             os.killpg(process.pid, signal.SIGKILL)
-        except ProcessLookupError:
+        except (ProcessLookupError, PermissionError):  # macOS: EPERM for a group with only an unreaped leader left
             pass
     elif process.poll() is None:
         stopped = subprocess.run(["taskkill", "/PID", str(process.pid), "/T", "/F"], check=False, capture_output=True)
         if stopped.returncode and process.poll() is None:
             print(f"Owned process {process.pid} tree stop failed: {stopped.stdout!r} {stopped.stderr!r}", flush=True)
-            process.kill()
+            try:
+                process.kill()
+            except PermissionError:  # Windows: it is already terminating
+                pass
     try:
         process.wait(timeout=STOP_SECONDS)
     except subprocess.TimeoutExpired:
