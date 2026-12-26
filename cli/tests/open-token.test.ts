@@ -30,8 +30,10 @@ describe('open --token: what the headless editor it replaces is asked with', () 
 
   type Setup = { config?: object; dotEnv?: string; env?: Record<string, string> };
   it.each([
-    [[], {}, 't'],
+    [[], {}, undefined], // the plugin's default is the cloud
     [['--host', LOCAL], {}, 't'],
+    [['--connection-mode', 'Custom'], {}, 't'],
+    [['--connection-mode', 'Custom', '--no-connect'], {}, undefined],
     [['--host', REMOTE], {}, undefined],
     [['--connection-mode', 'Cloud'], {}, undefined],
     [['--host', LOCAL, '--connection-mode', 'Cloud'], {}, undefined],
@@ -43,6 +45,12 @@ describe('open --token: what the headless editor it replaces is asked with', () 
     [['--host', LOCAL], { config: CLOUD_CONFIG }, 't'],
     [['--connection-mode', 'Custom'], { config: CLOUD_CONFIG }, 't'],
     [[], { dotEnv: 'UNREAL_MCP_CONNECTION_MODE=Cloud' }, undefined],
+    [[], { dotEnv: `UNREAL_MCP_HOST=${LOCAL}` }, undefined], // a host without a mode does not change it
+    [[], { dotEnv: `UNREAL_MCP_CONNECTION_MODE=Custom\nUNREAL_MCP_HOST=${LOCAL}` }, 't'],
+    // Not a mode: the plugin uses the one of its settings.
+    [['--connection-mode', 'Clod'], { config: CLOUD_CONFIG }, undefined],
+    [['--connection-mode', 'Clod'], { config: { connectionMode: 'Custom' } }, 't'],
+    [[], { config: { connectionMode: 'Custom' }, env: { UNREAL_MCP_CONNECTION_MODE: '"Cloud"' } }, undefined],
     [[], { dotEnv: `UNREAL_MCP_HOST=${REMOTE}` }, undefined],
     [[], { env: { UNREAL_MCP_CONNECTION_MODE: 'cloud' } }, undefined],
     [[], { env: { UNREAL_MCP_HOST: REMOTE } }, undefined],
@@ -57,6 +65,6 @@ describe('open --token: what the headless editor it replaces is asked with', () 
     await openCommand.parseAsync([dir, '--token', 't', ...args], { from: 'user' });
     expect(prepareGuiOpen).toHaveBeenCalledWith({ projectDir: dir, token });
     // Commander keeps the options of the previous parse.
-    for (const name of ['host', 'connectionMode', 'idle']) openCommand.setOptionValue(name, undefined);
+    for (const name of ['host', 'connectionMode', 'idle', 'connect']) openCommand.setOptionValue(name, undefined);
   });
 });

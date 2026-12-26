@@ -87,16 +87,15 @@ export async function resolveSessionConnection(
       );
     }
     const resolved = await resolveConnection({ projectDir, url: bound, token: overrides.token });
-    return checked({ url: resolved.url, token: resolved.token, withheld: resolved.withheld, connectionMode: SESSION_CONNECTION_MODE });
+    return { url: resolved.url, token: resolved.token, withheld: resolved.withheld, connectionMode: SESSION_CONNECTION_MODE };
   }
-  return checked({ ...(await resolveLocalConnection(projectDir, overrides.token)), connectionMode: SESSION_CONNECTION_MODE });
+  return { ...(await resolveLocalConnection(projectDir, overrides.token)), connectionMode: SESSION_CONNECTION_MODE };
 }
 
-/** Before an editor is started or asked: no call can carry such a token. */
-function checked(connection: SessionConnection): SessionConnection {
-  const problem = tokenProblem(connection.token);
+/** Before an editor is started or called. Closing one needs no token: without it the system asks the editor to quit. */
+export function requireSendableToken({ token }: SessionConnection): void {
+  const problem = tokenProblem(token);
   if (problem) throw new Error(problem);
-  return connection;
 }
 
 /**
@@ -390,7 +389,7 @@ export function sessionFailureMessage(err: unknown, url: string, projectDir?: st
 
 async function withSession<T>(
   options: SessionCommandOptions,
-  run: (session: EditorSession<string>) => Promise<T>,
+  run: (session: EditorSession<string>, connection: SessionConnection) => Promise<T>,
 ): Promise<SessionCommandResult<T>> {
   let url: string | undefined;
   let root: string | undefined;
@@ -398,7 +397,7 @@ async function withSession<T>(
     const { projectDir, connection, session } = await openProjectSession(options);
     url = connection.url;
     root = projectDir;
-    return { kind: 'success', success: true, projectDir, ...(await run(session)) };
+    return { kind: 'success', success: true, projectDir, ...(await run(session, connection)) };
   } catch (err) {
     return {
       kind: 'failure',
@@ -421,7 +420,8 @@ export const NULLRHI_OPTION_HELP =
 export function openEditorSession(
   options: SessionCommandOptions & { mode: EditorSessionMode },
 ): Promise<SessionCommandResult<{ url: string; source: EnsureSource; pid?: number }>> {
-  return withSession(options, async (session) => {
+  return withSession(options, async (session, connection) => {
+    requireSendableToken(connection);
     const ensured = await session.ensure({ mode: options.mode });
     return { url: ensured.ready, source: ensured.source, ...(ensured.lease ? { pid: ensured.lease.pid } : {}) };
   });

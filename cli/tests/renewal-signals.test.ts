@@ -72,6 +72,19 @@ describe.skipIf(process.platform === 'win32')('a signal while a sent renewal is 
     expect(world.store.read()?.refreshToken).toBe('refresh-1');
   }, 30_000);
 
+  it('after SIGHUP nobody is there to press again: a later SIGTERM waits too', async () => {
+    world.signIn();
+    world.renewDelayMs = 1500;
+    const child = world.start(['status']);
+    const end = ended(child);
+    await world.renewalSent();
+    child.kill('SIGHUP');
+    await pause(300);
+    child.kill('SIGTERM');
+    expect(await end).toBe('SIGHUP');
+    saved();
+  }, 30_000);
+
   it('after the renewal, during the call, it acts at once', async () => {
     world.signIn();
     let calls = 0;

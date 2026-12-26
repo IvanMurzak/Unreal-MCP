@@ -100,7 +100,8 @@ describe('setup-mcp --transport stdio starts the local server: its config holds 
     ['--token', { config: REMOTE_CONFIG, args: ['--token', GIVEN] }, GIVEN],
     ['Cloud, the environment token', { config: CLOUD_CONFIG, env: { UNREAL_MCP_TOKEN: GIVEN } }, undefined, 'the environment variable UNREAL_MCP_TOKEN'],
     ['remote host, the environment token', { config: REMOTE_CONFIG, env: { UNREAL_MCP_TOKEN: GIVEN } }, undefined, 'the environment variable UNREAL_MCP_TOKEN'],
-    ['local server, the environment token', { config: LOCAL_CONFIG, env: { UNREAL_MCP_TOKEN: GIVEN } }, GIVEN],
+    ['Cloud with a local .env token, the environment token', { config: CLOUD_CONFIG, dotEnv: { UNREAL_MCP_CONNECTION_MODE: 'Custom', UNREAL_MCP_TOKEN: LOCAL }, env: { UNREAL_MCP_TOKEN: GIVEN } }, LOCAL, 'the environment variable UNREAL_MCP_TOKEN'],
+    ['local server, the environment token', { env: { UNREAL_MCP_TOKEN: GIVEN } }, GIVEN],
   ] as [string, Setup, string | undefined, string?][])('%s', async (_name, setup, expected, left) => {
     world.signIn();
     set(world, setup);
@@ -109,7 +110,7 @@ describe('setup-mcp --transport stdio starts the local server: its config holds 
     expect(/tok-\w+/.exec(written)?.[0]).toBe(expected);
     expect(written).toContain(expected ? 'authorization=required' : 'authorization=none');
     if (left) expect(output).toContain(`The token in ${left} is for`);
-    if (expected) expect(output).not.toContain('was not written');
+    else expect(output).not.toContain('was not written');
   }, 30_000);
 });
 
@@ -146,6 +147,16 @@ describe('an editor the CLI starts, calls and asks to quit', () => {
     const closed = await closeOwnedSession({ ...options, projectDir: world.dir });
     expect(closed).toMatchObject({ kind: 'success', result: { kind: 'closed' } });
     expect(world.got()).toEqual({ local: [expected], cloud: [], remote: [] });
+  });
+
+  it('a token no request can carry stops a start, not a close', async () => {
+    const { options } = editor();
+    const session = { ...options, projectDir: world.dir };
+    world.configure(LOCAL_CONFIG);
+    expect((await openEditorSession({ ...session, mode: 'headless' })).kind).toBe('success');
+    world.configure({ ...LOCAL_CONFIG, token: 'to\nken' });
+    expect(await openEditorSession({ ...session, mode: 'headless' })).toMatchObject({ kind: 'failure', message: expect.stringContaining('token') });
+    expect(await closeOwnedSession(session)).toMatchObject({ kind: 'success', result: { kind: 'closed' } });
   });
 
   it('run-tool: the remote server is down, the call to the started editor does not get its token', async () => {

@@ -57,7 +57,7 @@ export const openCommand = new Command('open')
       1000,
     );
     // --token is for the server the new editor connects to: the headless editor's server only when that is a local one.
-    const local = opensOnLocalServer(projectRootOf(pathArg), { host: opts.host, connectionMode: opts.connectionMode });
+    const local = opts.connect !== false && opensOnLocalServer(projectRootOf(pathArg), { host: opts.host, connectionMode: opts.connectionMode });
     if (!(await stopOwnHeadlessEditor(pathArg, local ? opts.token : undefined))) return;
     const spinner = ui.startSpinner('Opening Unreal project...');
     const result = await openProject({
@@ -115,7 +115,7 @@ async function stopOwnHeadlessEditor(pathArg: string | undefined, token: string 
     return false;
   }
   if (prepared.result.kind === 'still-running') {
-    ui.error(`The headless editor started by the CLI (PID ${prepared.result.pid}) did not quit; run \`close --owned-only --force\`.`);
+    ui.error(`The headless editor started by the CLI (PID ${prepared.result.pid}) did not quit. If it was started with a token of its own, run \`close --owned-only --token <its token>\`; \`close --owned-only --force\` stops it without saving.`);
     process.exitCode = 1;
     return false;
   }

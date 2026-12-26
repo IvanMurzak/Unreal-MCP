@@ -26,7 +26,7 @@ import {
   type SetupMcpCredential,
 } from '@baizor/gamedev-cli-core';
 import { createMachineCredentialProvider } from '../utils/cloud-sign-in.js';
-import { resolveConnection, resolveLocalConnection, appendMcp } from '../utils/config.js';
+import { PLUGIN_SETTINGS, resolveConnection, resolveLocalConnection, appendMcp } from '../utils/config.js';
 import { renewalSignals } from '../utils/signal-hold.js';
 import { asError } from '../utils/error.js';
 import { deriveProjectRoutingPin, resolveLocalBindPort } from '../utils/port.js';
@@ -154,8 +154,10 @@ export async function setupMcp(opts: SetupMcpOptions): Promise<SetupMcpResult> {
       // The port the sidecar binds: a marker portOverride, else the derived one (the editor's Configure does the same).
       const { port } = resolveLocalBindPort({ projectDir, markerPortOverride: readProjectMarker(projectDir)?.portOverride });
       const auth = conn.token ? 'required' : 'none';
-      if (!conn.token && conn.withheld) {
-        warnings.push(`The token in ${conn.withheld.from} is for ${conn.withheld.server}, so it was not written: this config starts the local server without a token. To require one, pass --token <token>.`);
+      // The cloud token of the editor's own settings is no news to its user.
+      if (conn.withheld && conn.withheld.from !== PLUGIN_SETTINGS) {
+        warnings.push(`The token in ${conn.withheld.from} is for ${conn.withheld.server}, so it was not written: `
+          + `this config starts the local server ${conn.token ? 'with its own token' : 'without a token'}. To use another one, pass --token <token>.`);
       }
       props = agent.getStdioProps(serverPath, port, auth, conn.token ?? '');
       // A stdio entry never carries a static http header: drop one a previous Cloud http run wrote,

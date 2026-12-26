@@ -23,11 +23,14 @@
 import * as fs from 'fs';
 import * as path from 'path';
 import { CloudSignIn, DEFAULT_CLOUD_AS_ROOT, type MachineAuthOptions } from './cloud-sign-in.js';
-import { readEnvFile } from './env-file.js';
+import { readEnvFile, stripMatchingQuotes } from './env-file.js';
 import { isAbsoluteLoopbackHost, resolveLocalBindPort } from './port.js';
 import { readProjectMarker } from './project-marker.js';
 
 export { DEFAULT_CLOUD_AS_ROOT, type MachineAuthOptions };
+
+/** `WithheldToken.from` of a token in the plugin config. */
+export const PLUGIN_SETTINGS = "the project's AI Game Developer settings";
 
 /** A token that was not sent, as it belongs to another server. */
 export interface WithheldToken {
@@ -50,7 +53,7 @@ export interface ResolvedConnection {
   savedToken?: boolean;
   /** The machine's ai-game.dev sign-in is what this server takes: `token` is it, or undefined when it cannot be used. */
   signIn?: boolean;
-  /** There is no `token`, but one is set for another server. */
+  /** One is set for another server and was not sent there; `token` is another one, or undefined. */
   withheld?: WithheldToken;
 }
 
@@ -101,7 +104,7 @@ function storedTokens(fileEnv: Record<string, string>, config: PluginConnectionC
     const cloudUrl = nonEmpty(fileEnv['UNREAL_MCP_CLOUD_URL']) ?? nonEmpty(config?.cloudUrl) ?? DEFAULT_CLOUD_AS_ROOT;
     tokens.push({ token: envToken, from: "the project's .env", server: cloud ? cloudUrl : host ?? customHost });
   }
-  const from = "the project's AI Game Developer settings";
+  const from = PLUGIN_SETTINGS;
   const cloudToken = nonEmpty(config?.cloudToken);
   if (cloudToken) tokens.push({ token: cloudToken, from, server: nonEmpty(config?.cloudUrl) ?? DEFAULT_CLOUD_AS_ROOT, saved: true });
   const customToken = nonEmpty(config?.token);
@@ -221,13 +224,14 @@ export async function resolveLocalConnection(
   if (envToken !== undefined && configured.cloud && envTokenInCloudMode) return { url, token: envToken };
   const local = { url, ...tokenFor(url, storedTokens(readEnvFile(path.join(projectDir, '.env')), readPluginConfig(projectDir))) };
   if (envToken === undefined) return local;
-  if (local.token === undefined) local.withheld = { from: 'the environment variable UNREAL_MCP_TOKEN', server: configured.url };
+  local.withheld = { from: 'the environment variable UNREAL_MCP_TOKEN', server: configured.url };
   return { ...local, envTokenIsRemote: true };
 }
 
 /**
- * Whether an editor opened with a window connects to a server on this machine, by the plugin's own order: the flags
- * (a host alone means Custom mode), the process env, `.env`, the plugin config.
+ * Whether an editor opened with a window connects to a server on this machine, as the plugin decides it: the first mode
+ * set of the flags (a host alone means Custom), the process env and `.env`; when that is no mode, the plugin config's; else
+ * Cloud.
  */
 export function opensOnLocalServer(
   projectDir: string,
@@ -238,10 +242,11 @@ export function opensOnLocalServer(
   const fileEnv = readEnvFile(path.join(dir, '.env'));
   const config = readPluginConfig(dir);
   const flagHost = nonEmpty(flags.host);
-  const mode = nonEmpty(flags.connectionMode)
-    ?? (flagHost ? 'Custom' : nonEmpty(env['UNREAL_MCP_CONNECTION_MODE']) ?? nonEmpty(fileEnv['UNREAL_MCP_CONNECTION_MODE']) ?? config?.connectionMode);
-  if (mode?.toLowerCase() === 'cloud') return false;
-  const host = flagHost ?? nonEmpty(env['UNREAL_MCP_HOST']) ?? nonEmpty(fileEnv['UNREAL_MCP_HOST']) ?? config?.host;
+  const inEnv = (name: 'UNREAL_MCP_CONNECTION_MODE' | 'UNREAL_MCP_HOST') => nonEmpty(stripMatchingQuotes(nonEmpty(env[name]) ?? '')) ?? nonEmpty(fileEnv[name]);
+  const setMode = nonEmpty(flags.connectionMode) ?? (flagHost ? 'Custom' : inEnv('UNREAL_MCP_CONNECTION_MODE'));
+  const mode = [setMode, config?.connectionMode].map((m) => m?.trim().toLowerCase()).find((m) => m === 'cloud' || m === 'custom');
+  if (mode !== 'custom') return false;
+  const host = flagHost ?? inEnv('UNREAL_MCP_HOST') ?? config?.host;
   return host === undefined || isAbsoluteLoopbackHost(host);
 }
 

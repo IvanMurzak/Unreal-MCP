@@ -1,6 +1,8 @@
 // The machine's ai-game.dev sign-in (`~/.ai-game-dev/credentials.json`, written by `login`), read and renewed through
 // cli-core's `MachineCredentialProvider`: the one place that owns the refresh, under the cross-process lock.
 
+import * as fs from 'fs';
+import * as path from 'path';
 import {
   ACQUIRE_BUDGET,
   CredentialLockBusyError,
@@ -129,6 +131,16 @@ export class CloudSignIn {
   }
 }
 
+/** cli-core takes a folder that is not writable for a lock that another process holds, and would wait for it in vain. */
+function isWritable(directory: string): boolean {
+  try {
+    fs.accessSync(directory, fs.constants.W_OK);
+    return true;
+  } catch (err) {
+    return (err as NodeJS.ErrnoException).code === 'ENOENT'; // created with the lock
+  }
+}
+
 /** The lock of the credential store, waited for no longer than `remainingMs`. Once `sent`, a repeat is always allowed. */
 class TimedLock extends MachineCredentialLock {
   constructor(
@@ -142,6 +154,7 @@ class TimedLock extends MachineCredentialLock {
   override async withLock<T>(fn: () => T | Promise<T>): Promise<T> {
     const lock = new MachineCredentialLock(this.directory, { acquireBudgetMs: Math.max(0, this.remainingMs()), onWarning: verbose });
     const busy = () => new CredentialLockBusyError(this.lockPath, 0);
+    if (!isWritable(path.dirname(this.lockPath))) throw busy();
     try {
       await lock.acquire();
     } catch (err) {

@@ -129,28 +129,36 @@ describe('a store that cannot be written', () => {
   }, 30_000);
 
   const notRoot = process.platform !== 'win32' && process.getuid?.() !== 0;
-  it.skipIf(!notRoot).each([['refused', 3_600_000], ['expired', -60_000]])('a folder that is not writable looks locked: run-tool waits for it once, within --timeout (%s)', async (_name, ttl) => {
+  it.skipIf(!notRoot).each([['refused', 3_600_000], ['expired', -60_000]])('a folder that is not writable: run-tool does not wait for it (%s)', async (_name, ttl) => {
     world.signIn(ttl);
     fs.chmodSync(world.store.baseDirectory, 0o555);
     try {
       const started = Date.now();
-      const { exitCode, envelope } = await world.json('run-tool', 'x', '--no-start', '--timeout', '2000');
+      const { exitCode, envelope } = await world.json('run-tool', 'x', '--no-start');
       expect([exitCode, envelope.errors[0].code]).toEqual([6, 'NOT_AUTHENTICATED']);
-      expect(Date.now() - started).toBeLessThan(3900); // twice would be more than 4000
+      expect(Date.now() - started).toBeLessThan(4000);
       expect(world.presented).toEqual([]);
     } finally {
       fs.chmodSync(world.store.baseDirectory, 0o700);
     }
   }, 30_000);
 
-  it('a lock left by a killed process: run-tool gives up after 5 s by default', async () => {
-    world.signIn();
+  it.each([['refused', 3_600_000], ['expired', -60_000]])('a lock left by a killed process: run-tool waits for it once, within --timeout (%s)', async (_name, ttl) => {
+    world.signIn(ttl);
     const lock = new MachineCredentialLock(world.store.baseDirectory);
     await lock.acquire();
     const started = Date.now();
-    expect((await world.json('run-tool', 'x', '--no-start')).exitCode).toBe(6);
-    expect(Date.now() - started).toBeLessThan(9000);
+    expect((await world.json('run-tool', 'x', '--no-start', '--timeout', '2000')).exitCode).toBe(6);
+    expect(Date.now() - started).toBeLessThan(3900); // twice would be more than 4000
     lock.release();
+  }, 30_000);
+
+  it('a second command waits for a slow renewal of the first', async () => {
+    world.signIn();
+    world.renewDelayMs = 6000;
+    const results = await Promise.all([1, 2].map(() => world.json('run-tool', 'x', '--no-start')));
+    expect(results.map((r) => r.exitCode)).toEqual([0, 0]);
+    expect(world.presented).toEqual(['refresh-1']);
   }, 30_000);
 
   it('a token in its last minute is still used', async () => {

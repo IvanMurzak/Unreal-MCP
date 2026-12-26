@@ -13,7 +13,7 @@ import { isAuthFailure, mustStayInCloud, signInRefusedMessage, type CredentialSt
 import { toolErrorText } from './tool-outcome.js';
 import { readUProject } from '../utils/project.js';
 import * as path from 'path';
-import { isToolSuccess, openProjectSession, sessionCallAuth, sessionFailureMessage, type UnrealSessionOptions } from './session.js';
+import { isToolSuccess, openProjectSession, requireSendableToken, sessionCallAuth, sessionFailureMessage, type UnrealSessionOptions } from './session.js';
 import { asError } from '../utils/error.js';
 import type { RunToolFailure, RunToolOptions, RunToolResult } from './types.js';
 
@@ -131,6 +131,7 @@ export async function execPython(options: ExecPythonOptions): Promise<ExecPython
       onWarning: options.onWarning,
       ...options.sessionOptions,
     });
+    requireSendableToken(opened.connection);
   } catch (err) {
     const error = asError(err);
     return { kind: 'failure', success: false, reason: 'invalid-input', message: error.message, error };

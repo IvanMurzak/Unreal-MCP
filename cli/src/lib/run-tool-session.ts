@@ -9,7 +9,7 @@ import {
   type EditorSessionErrorReason,
   type EnsureSource,
 } from '@baizor/gamedev-cli-core';
-import { liveOwnedEditorPid, openProjectSession, sessionCallAuth, sessionFailureMessage, UNREAL_SESSION_CLOSE_TIMEOUT_MS, type UnrealSessionOptions } from './session.js';
+import { liveOwnedEditorPid, openProjectSession, requireSendableToken, sessionCallAuth, sessionFailureMessage, UNREAL_SESSION_CLOSE_TIMEOUT_MS, type UnrealSessionOptions } from './session.js';
 import { classifyToolFailure } from './tool-outcome.js';
 import { PreLaunchBuildError } from './open.js';
 import { FAILURE } from '../utils/output.js';
@@ -121,6 +121,7 @@ export async function runToolWithSession(options: RunToolSessionOptions): Promis
       onWarning,
       ...sessionOptions,
     });
+    requireSendableToken(opened.connection);
   } catch (err) {
     // No project at the path, or a bad --url: nothing could be started.
     return { sessionFailure: { invalidInput: true, message: `${firstMessage}; could not start an editor: ${asError(err).message}` } };
