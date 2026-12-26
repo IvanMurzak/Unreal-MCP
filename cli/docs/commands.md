@@ -61,7 +61,7 @@ Shared with `unity-mcp-cli` and `godot-cli` (`unreal-mcp-cli commands` prints th
 | `server-error` | Any other answer that is no ping result: a busy server, a proxy, a URL that is not the MCP server (also when it answers 200) | `true` | `SERVER_ERROR` |
 | `unreachable` | No answer: connection refused, timed out, unknown host | `false` | `UNREACHABLE` |
 
-The older top-level fields of `status` keep their meaning: `data.reachable` is true only when the **editor** answered (`state` is `ready`), and `data.probeReason` is the short cause. `status --no-probe` has none of these fields. Unlike `unity-mcp-cli status` and `godot-cli status`, which exit 7 or 6 in these states, `unreal-mcp-cli status` exits 0: read `data.server.state`, or use `wait-for-ready`.
+The older top-level fields of `status` keep their meaning: `data.reachable` is true only when the **editor** answered (`state` is `ready`), and `data.probeReason` is the short cause. `data.server` is absent when the server was not asked (`--no-probe`, no connection, a token HTTP cannot carry: `probeReason` says so). Unlike `unity-mcp-cli status` and `godot-cli status`, which exit 7 or 6 in these states, `unreal-mcp-cli status` exits 0: read `data.server.state`, or use `wait-for-ready`.
 
 **A tool call that did not succeed** (`run-tool`, `run-system-tool`, `exec`, `rql`, `tools`) maps to the same exit code and error code in all three CLIs (the table lives in `@baizor/gamedev-cli-core`; `commands --format json` lists it as `errorCodes`). When the MCP server answered, its HTTP status decides, and the envelope error carries it: `errors[{code, message, httpStatus}]`.
 

@@ -73,4 +73,16 @@ describe('status / wait-for-ready with a server that answers no ping', () => {
     expect(envelope.errors).toMatchObject([{ code: 'TIMEOUT', message: expect.stringContaining('no Unreal Editor is connected') }]);
     expect(envelope.data.server).toMatchObject({ reachable: true, state: 'no-editor', code: 'NO_EDITOR_CONNECTED' });
   }, 40_000);
+
+  it('setup-skills says why the editor was not asked, and hints at starting it only when it is missing', async () => {
+    answer = [401, ''];
+    const refused = await runCli('setup-skills', 'claude-code', home, '--url', url);
+    expect(refused.exitCode).toBe(0);
+    expect(refused.stdout).toContain('refused the sign-in');
+    expect(refused.stdout).not.toContain('needs the editor');
+    answer = [503, NO_EDITOR];
+    const missing = await runCli('setup-skills', 'claude-code', home, '--url', url);
+    expect(missing.stdout).toContain('needs the editor: start it');
+    expect(missing.stdout).not.toContain('was not asked');
+  }, 40_000);
 });

@@ -7,7 +7,7 @@ import * as path from 'path';
 import { PACKAGE_NAME, PACKAGE_VERSION } from '../version.js';
 import { readUProject } from '../utils/project.js';
 import { resolveConnection } from '../utils/config.js';
-import { describeServer, probePing } from '../utils/probe.js';
+import { describeServer, probePing, tokenProblem } from '../utils/probe.js';
 import { asError } from '../utils/error.js';
 import { blockingDialogOfProject } from './editor-modal.js';
 import { listEditorDialogs } from './editor-dialogs.js';
@@ -83,7 +83,11 @@ export async function getStatus(opts: StatusOptions = {}): Promise<StatusReport>
       });
       report.connection = { url: conn.url, source: conn.source, hasToken: conn.token !== undefined };
 
-      if (!opts.noProbe) {
+      const badToken = opts.noProbe ? undefined : tokenProblem(conn.token);
+      if (badToken) {
+        report.reachable = false;
+        report.probeReason = badToken;
+      } else if (!opts.noProbe) {
         const probe = await probePing(conn.url, {
           token: conn.token,
           timeoutMs: opts.probeTimeoutMs,
@@ -91,7 +95,7 @@ export async function getStatus(opts: StatusOptions = {}): Promise<StatusReport>
         });
         report.reachable = probe.ok;
         report.probeReason = probe.ok ? undefined : probe.reason;
-        report.server = describeServer(probe, conn);
+        report.server = describeServer(probe, { ...conn, projectDir });
       }
     } catch (err) {
       report.connection = { url: '', source: 'unresolved', hasToken: false };

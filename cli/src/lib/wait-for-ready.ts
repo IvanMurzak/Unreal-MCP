@@ -4,7 +4,7 @@
 // sockets. Library-safe.
 
 import { resolveConnection, type ResolvedConnection } from '../utils/config.js';
-import { describeServer, probePing, serverStateText } from '../utils/probe.js';
+import { describeServer, probePing, serverStateText, tokenProblem } from '../utils/probe.js';
 import { asError } from '../utils/error.js';
 import { emitProgress } from './progress.js';
 import { listProcesses } from './close.js';
@@ -38,6 +38,8 @@ export async function waitForReady(opts: WaitForReadyOptions = {}): Promise<Wait
     return { kind: 'failure', success: false, url: '', elapsedMs: 0, attempts: 0, lastReason: error.message, error };
   }
   const { url, token } = conn;
+  const badToken = tokenProblem(token);
+  if (badToken) return { kind: 'failure', success: false, url, elapsedMs: 0, attempts: 0, lastReason: badToken, error: new Error(badToken) };
 
   // A project's editor that cannot start its Zen server never answers: say why instead of waiting out the timeout.
   const project = opts.projectDir ? readUProject(opts.projectDir) : null;
@@ -73,7 +75,7 @@ export async function waitForReady(opts: WaitForReadyOptions = {}): Promise<Wait
       return { kind: 'success', success: true, url, elapsedMs, attempts };
     }
     lastReason = probe.reason;
-    server = describeServer(probe, conn);
+    server = describeServer(probe, { ...conn, projectDir: opts.projectDir });
     const zenPortConflict = zenConflict();
     const zenConfirmed = zenPortConflict !== undefined && zenSeen;
     zenSeen = zenPortConflict !== undefined;

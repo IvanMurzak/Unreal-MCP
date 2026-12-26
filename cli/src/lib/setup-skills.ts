@@ -13,7 +13,7 @@ import type { McpServerStatus, ProgressCallback } from './types.js';
 import { CLI_NAME } from './cli-guide.js';
 import { buildGuideFiles, RETIRED_SKILL_NAMES, SKILL_METADATA } from './skill-guides.js';
 import { resolveConnection, type ResolvedConnection } from '../utils/config.js';
-import { describeServer, probePing } from '../utils/probe.js';
+import { describeServer, probePing, tokenProblem } from '../utils/probe.js';
 import { runSystemTool } from './run-tool.js';
 import { isToolSuccess } from './session.js';
 import { toolErrorText, toolResponseText } from './tool-outcome.js';
@@ -224,9 +224,11 @@ async function generateEditorSkills(projectDir: string, skillsPath: string, opts
     return { generated: false, reachable: false, reason: asError(err).message };
   }
   const { url, token } = conn;
+  const badToken = tokenProblem(token);
+  if (badToken) return { generated: false, reachable: false, reason: badToken };
   const probe = await probePing(url, { token, timeoutMs: opts.probeTimeoutMs ?? 3000, fetchImpl: opts.fetchImpl });
   if (!probe.ok) {
-    const server = describeServer(probe, conn);
+    const server = describeServer(probe, { ...conn, projectDir });
     return { generated: false, reachable: false, reason: `no editor answered at ${url} (${probe.reason}). ${server.message}`, server };
   }
   emitProgress(opts.onProgress, { phase: 'info', message: 'Asking the editor for its skills (unreal-rql, tools)' });

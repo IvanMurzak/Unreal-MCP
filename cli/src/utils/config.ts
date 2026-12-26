@@ -47,6 +47,8 @@ export interface ResolvedConnection {
   source: 'override' | 'process-env' | 'env-file' | 'plugin-config' | 'deterministic-port';
   /** The project's own Cloud mode: only there the ai-game.dev sign-in (`login`) is used. */
   cloud?: boolean;
+  /** `token` is the one saved in the plugin config: it wins over the machine's sign-in, so `login` does not replace it. */
+  savedToken?: boolean;
 }
 
 /**
@@ -174,6 +176,7 @@ export async function resolveConnection(opts: ResolveConnectionOptions): Promise
         token: resolvedToken,
         source: 'plugin-config',
         ...(cloud ? { cloud } : {}),
+        ...(token === undefined && fromConfig.token !== undefined ? { savedToken: true } : {}),
       };
     }
   }

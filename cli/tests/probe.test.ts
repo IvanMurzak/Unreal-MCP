@@ -1,5 +1,6 @@
 import { createServer, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
+import * as path from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
 import {
@@ -7,6 +8,7 @@ import {
   PING_ENDPOINT,
   describeServer,
   probePing,
+  tokenProblem,
   type ProbeFailure,
 } from '../src/utils/probe.js';
 
@@ -175,14 +177,11 @@ describe('probePing: what the answer means', () => {
     expect((await probePing(base, { fetchImpl: impl })).ok).toBe(true);
   });
 
-  it('a token HTTP cannot carry is refused without printing it', async () => {
-    const { calls, impl } = recordingFetch({});
-    const result = await probePing(base, { token: 'SECRET\nline', fetchImpl: impl });
-    expect(calls).toHaveLength(0);
-    const server = describeServer(result, LOCAL);
-    expect(server).toMatchObject({ reachable: false, state: 'unreachable' });
-    expect(server.message).toContain('the token contains');
-    expect(JSON.stringify([result, server])).not.toContain('SECRET');
+  it('a token HTTP cannot carry is named without printing it', () => {
+    expect(tokenProblem('SECRET\nline')).toContain('the token contains');
+    expect(tokenProblem('SECRET\nline')).not.toContain('SECRET');
+    expect(tokenProblem('abc123')).toBeUndefined();
+    expect(tokenProblem(undefined)).toBeUndefined();
   });
 
   it('server data: reachable is true whenever the server answered', async () => {
@@ -204,7 +203,19 @@ describe('probePing: what the answer means', () => {
     expect(cloud.message).toContain('(HTTP 401: invalid_token). Run `unreal-mcp-cli login`,');
     expect(describeServer(refused, { url: 'https://dev.example/mcp', source: 'plugin-config', cloud: true }).message)
       .toContain('`unreal-mcp-cli login --base-url https://dev.example`');
+    // The token saved in the plugin config wins over the machine's sign-in: `login` would not help.
+    const saved = describeServer(refused, { url: 'https://ai-game.dev/mcp', source: 'plugin-config', cloud: true, savedToken: true }).message;
+    expect(saved).toContain('Click Authorize');
+    expect(saved).not.toContain('Run `');
     expect(describeServer(refused, LOCAL).message).toContain('Pass a valid token of this server with --token');
+  });
+
+  it('a suggested command names a project that is not the current folder', () => {
+    const open = (projectDir?: string) => describeServer(unreachable('connection refused'), { ...LOCAL, projectDir }).message;
+    const other = path.resolve('My Game');
+    expect(open(other)).toContain(`\`unreal-mcp-cli open --headless "${other}"\``);
+    expect(open(process.cwd())).toContain('`unreal-mcp-cli open --headless`');
+    expect(open()).toContain('`unreal-mcp-cli open --headless`');
   });
 
   it('the advice fits the failure', async () => {

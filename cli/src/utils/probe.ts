@@ -17,6 +17,7 @@
 
 import { asError } from './error.js';
 import { classifyHttpFailure, networkFailureReason, serverErrorText, type NetworkFailureReason } from '@baizor/gamedev-cli-core';
+import * as path from 'path';
 import { DEFAULT_CLOUD_AS_ROOT, type ResolvedConnection } from './config.js';
 import { fetchWithTimeout } from './http.js';
 import { isAbsoluteLoopbackHost } from './port.js';
@@ -58,8 +59,19 @@ export interface ProbeOptions {
 }
 
 const TIMED_OUT = 'timed out';
-/** `fetch` would quote the token in its own error, so a token HTTP cannot carry is refused before the request. */
-const INVALID_TOKEN = 'the token contains a line break or another character that is not allowed in an HTTP header';
+
+/**
+ * Why HTTP cannot carry `token`, else `undefined`. Callers check it before {@link probePing}: no server is asked with
+ * such a token, waiting does not help, and `fetch` would quote the token in its error.
+ */
+export function tokenProblem(token: string | undefined): string | undefined {
+  try {
+    new Headers({ Authorization: `Bearer ${token ?? ''}` });
+    return undefined;
+  } catch {
+    return 'the token contains a line break or another character that is not allowed in an HTTP header';
+  }
+}
 
 /**
  * POST `{}` to the server's `ping` endpoint — the system-tools route first, the
@@ -89,11 +101,6 @@ async function probeEndpoint(baseUrl: string, route: string, opts: ProbeOptions)
 
   const headers: Record<string, string> = { 'Content-Type': 'application/json' };
   if (opts.token) headers['Authorization'] = `Bearer ${opts.token}`;
-  try {
-    new Headers(headers);
-  } catch {
-    return { ok: false, baseUrl, state: 'unreachable', reason: INVALID_TOKEN };
-  }
 
   let httpStatus: number | undefined;
   try {
@@ -162,7 +169,7 @@ const CODE_OF: Record<ProbeFailure['state'], McpServerErrorCode> = {
 };
 
 /** The connection that was asked: it decides how the user signs in or starts the server. */
-type AskedConnection = Pick<ResolvedConnection, 'url' | 'source' | 'cloud'>;
+type AskedConnection = Pick<ResolvedConnection, 'url' | 'source' | 'cloud' | 'savedToken'> & { projectDir?: string };
 
 /** The probe's result as the public `server` object, with what to do about a failure. */
 export function describeServer(result: ProbeResult, conn: AskedConnection): McpServerStatus {
@@ -203,34 +210,42 @@ function quotedServerText(text: string | undefined): string {
 function failureMessage(failure: ProbeFailure, conn: AskedConnection): string {
   const { url } = conn;
   const { reason, httpStatus = 0 } = failure;
+  const project = projectArgument(conn.projectDir);
   const answer = `${reason}${quotedServerText(failure.serverText)}`;
   switch (failure.state) {
     case 'no-editor':
       return `The MCP server at ${url} is running, but no Unreal Editor is connected to it. Open the project in Unreal; if it is `
         + 'already open, check in the AI Game Developer window (Tools menu) that it is connected to this server. No such window? '
-        + 'Install the plugin with `unreal-mcp-cli install-plugin`.';
+        + `Install the plugin with \`unreal-mcp-cli install-plugin${project}\`.`;
     case 'sign-in-refused':
       return `The MCP server at ${url} is running, but it refused the sign-in (${answer}). `
-        + (conn.cloud
-          ? `Run \`${loginCommand(url)}\`, or click Authorize in the editor's AI Game Developer window. If you set a token yourself `
-            + '(--token, UNREAL_MCP_TOKEN or the project\'s .env), check it.'
-          : 'Pass a valid token of this server with --token or UNREAL_MCP_TOKEN (the `unreal-mcp-cli login` sign-in is used only for a project in Cloud mode, without --url).');
+        + (conn.cloud && conn.savedToken
+          ? 'Click Authorize in the editor\'s AI Game Developer window (Tools menu): this project uses the sign-in saved there, '
+            + 'which `unreal-mcp-cli login` does not replace.'
+          : conn.cloud
+            ? `Run \`${loginCommand(url)}\`, or click Authorize in the editor's AI Game Developer window. If you set a token yourself `
+              + '(--token, UNREAL_MCP_TOKEN or the project\'s .env), check it.'
+            : 'Pass a valid token of this server with --token or UNREAL_MCP_TOKEN (the `unreal-mcp-cli login` sign-in is used only for a project in Cloud mode, without --url).');
     case 'server-error':
       return `The server at ${url} answered with an error (${answer}). `
         + (httpStatus >= 500 || httpStatus === 408 || httpStatus === 429 || reason.endsWith(TIMED_OUT)
           ? 'It may be busy or restarting: try again in a minute.'
-          : 'Check that this is the URL of the MCP server and that the plugin is up to date (`unreal-mcp-cli update`).');
+          : `Check that this is the URL of the MCP server and that the plugin is up to date (\`unreal-mcp-cli update${project}\`).`);
     case 'unreachable':
-      if (reason === INVALID_TOKEN) return `The MCP server at ${url} was not asked: ${reason}.`;
       if (reason === TIMED_OUT) {
         return `The MCP server at ${url} did not answer in time. It or the editor may be busy or starting: try again in a minute.`;
       }
       return `The MCP server at ${url} is not reachable (${reason}). `
         + (isAbsoluteLoopbackHost(url)
-          ? `Run \`unreal-mcp-cli open --headless${conn.source === 'override' ? ` --url ${url}` : ''}\`: it opens the project and starts this server. `
+          ? `Run \`unreal-mcp-cli open --headless${project}${conn.source === 'override' ? ` --url ${url}` : ''}\`: it opens the project and starts this server. `
             + 'Or open the project in Unreal and press Start under MCP server in the AI Game Developer window (Tools menu, Custom mode).'
           : 'Check the URL and your network connection.');
   }
+}
+
+/** The project as an argument of a suggested command, when that command would not find it in the current folder. */
+function projectArgument(projectDir: string | undefined): string {
+  return projectDir === undefined || path.resolve(projectDir) === process.cwd() ? '' : ` "${path.resolve(projectDir)}"`;
 }
 
 function loginCommand(cloudUrl: string): string {

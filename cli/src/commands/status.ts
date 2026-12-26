@@ -63,6 +63,9 @@ export const statusCommand = new Command('status')
         ui.label('state', serverStateText(report.server));
         // A blocked editor is the cause: its own message below says what to do.
         if (report.server.message && modal === undefined && !zen) ui.warn(report.server.message);
+      } else if (report.reachable === false) {
+        ui.heading('MCP server:');
+        ui.label('state', `not asked (${report.probeReason})`);
       }
     }
 

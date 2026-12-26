@@ -76,5 +76,15 @@ describe('getStatus', () => {
     const r = await getStatus({ projectDir: dir, fetchImpl, detectEditor: false, machineAuth: { readToken: async () => undefined } });
     expect(r.server).toMatchObject({ state: 'sign-in-refused', code: 'NOT_AUTHENTICATED' });
     expect(r.server?.message).toContain('Run `unreal-mcp-cli login`');
+    fs.writeFileSync(path.join(config, 'ai-game-developer-config.json'), '{"connectionMode":"Cloud","cloudUrl":"https://ai-game.dev","cloudToken":"old"}');
+    const saved = await getStatus({ projectDir: dir, fetchImpl, detectEditor: false, machineAuth: { readToken: async () => 'fresh' } });
+    expect(saved.server?.message).toContain('Click Authorize');
+  });
+
+  it('an unusable token: no server is asked and the token is not shown', async () => {
+    const r = await getStatus({ url: 'http://localhost:5220', token: 'SECRET\nline', fetchImpl: (() => { throw new Error('asked'); }) as unknown as typeof fetch });
+    expect(r).toMatchObject({ reachable: false, probeReason: expect.stringContaining('the token contains') });
+    expect(r.server).toBeUndefined();
+    expect(JSON.stringify(r)).not.toContain('SECRET');
   });
 });

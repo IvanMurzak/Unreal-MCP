@@ -74,4 +74,9 @@ describe('waitForReady', () => {
     expect(r.server).toMatchObject({ reachable: true, state });
     expect(r.error.message).toContain(text);
   });
+
+  it('an unusable token fails at once: waiting does not help', async () => {
+    const r = await waitForReady({ url: 'http://localhost:5220', token: 'SECRET\nline' });
+    expect(r).toMatchObject({ kind: 'failure', attempts: 0, lastReason: expect.stringContaining('the token contains') });
+  });
 });

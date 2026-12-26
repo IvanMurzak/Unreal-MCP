@@ -813,7 +813,7 @@ export interface StatusReport {
   reachable?: boolean;
   /** Short cause when {@link reachable} is false (`HTTP 503`), or why no connection could be resolved. */
   probeReason?: string;
-  /** What the MCP server answered, and what to do about it; absent when `noProbe` or without a connection. */
+  /** What the MCP server answered, and what to do about it; absent when it was not asked (`noProbe`, no connection, an unusable token). */
   server?: McpServerStatus;
   /** Running editors of the project; absent without a project or with `detectEditor: false`. */
   editor?: {
