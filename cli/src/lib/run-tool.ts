@@ -19,8 +19,8 @@ import type {
 
 const DEFAULT_TIMEOUT_MS = 60_000;
 
-/** The longest wait for the credential store's lock: longer than another process renews the sign-in (at most 15 s a request). */
-const MAX_LOCK_WAIT_MS = 20_000;
+/** The longest wait for the credential store's lock: longer than another process renews the sign-in (two requests of at most 15 s). */
+const MAX_LOCK_WAIT_MS = 40_000;
 
 export async function runTool(opts: RunToolOptions): Promise<RunToolResult> {
   return invokeTool('/api/tools', opts);

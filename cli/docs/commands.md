@@ -97,7 +97,7 @@ A token of the project (`.env`, the window) goes with `--url` only when scheme, 
 
 `setup-mcp --transport stdio` starts the project's local server, so it writes only a local token or `--token`, and warns when it leaves out an `UNREAL_MCP_TOKEN` of the environment or `.env`.
 
-A sign-in that the server refuses (401) is renewed once and the server asked again. A tool call waits at most 20 seconds (less with a shorter `--timeout`) while another command renews the sign-in. `wait-for-ready` sends no renewal after `--timeout`, but finishes one that was sent. A token you set is never renewed. Ctrl+C, SIGTERM or closing the terminal after a renewal was sent waits until the new sign-in is saved, then ends the command; press Ctrl+C again to end it at once.
+A sign-in that the server refuses (401) is renewed once and the server asked again. A tool call waits at most 40 seconds (less with a shorter `--timeout`) while another command renews the sign-in. `wait-for-ready` sends no renewal after `--timeout`, but finishes one that was sent. A token you set is never renewed. Ctrl+C, SIGTERM or closing the terminal after a renewal was sent waits until the new sign-in is saved, then ends the command; press Ctrl+C again to end it at once.
 
 ## Engine resolution
 
