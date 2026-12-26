@@ -4,7 +4,8 @@
 // that cannot be used is reported (NOT_AUTHENTICATED), and an explicit --url / --token is used as is. Library-safe.
 
 import { decideLocalFallback, machineCredentialStatus, signedInButUnusableMessage, type CredentialStatus } from '@baizor/gamedev-cli-core';
-import { connectsInCloudMode } from '../utils/config.js';
+import { connectsInCloudMode, DEFAULT_CLOUD_AS_ROOT, resolveConnection } from '../utils/config.js';
+import { cloudRoot } from '../utils/probe.js';
 import { liveOwnedEditorPid } from './session.js';
 import type { RunToolFailure } from './types.js';
 
@@ -15,6 +16,16 @@ export const SIGNED_IN_BUT_UNUSABLE_MESSAGE = signedInButUnusableMessage('unreal
 /** The note shown when a never-signed-in machine uses the project's local server instead of the cloud. */
 export const LOCAL_FALLBACK_NOTE = 'Not signed in to ai-game.dev, so the project\'s local MCP server is used: an editor started now serves it. '
   + 'Run `unreal-mcp-cli login` to use Cloud mode.';
+
+/**
+ * What to do when the cloud refused a Cloud-mode call of the project on a signed-in machine. "Sign in again" helps only
+ * when the machine's own sign-in to ai-game.dev was refused, not a token of the user or a sign-in for another server:
+ * then the call's message says it.
+ */
+export async function signInRefusedMessage(projectDir: string, failure: RunToolFailure): Promise<string> {
+  const { url, token } = await resolveConnection({ projectDir, machineAuth: { readToken: async () => undefined } });
+  return token === undefined && cloudRoot(url) === DEFAULT_CLOUD_AS_ROOT ? SIGNED_IN_BUT_UNUSABLE_MESSAGE : failure.message;
+}
 
 /** The cloud rejected the sign-in. 401 only: a 403 can mean a plan, quota or forbidden tool. */
 export function isAuthFailure(failure: RunToolFailure): boolean {

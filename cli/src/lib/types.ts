@@ -14,7 +14,7 @@
 // No top-level side effects; no runtime deps beyond TypeScript types.
 
 import type { ProjectKeyResolver, ProjectKeyResult, SetupMcpCredential } from '@baizor/gamedev-cli-core';
-import type { MachineAuthOptions } from '../utils/config.js';
+import type { MachineAuthOptions, WithheldToken } from '../utils/config.js';
 import type { ExtensionDescriptor } from '../utils/extensions-catalog.js';
 import type { InstallSourceKind } from '../utils/extension-source.js';
 import type { DismissOutcome, DismissPlatform, UnrealStartupDialogKey } from '../utils/startup-dialog-dismiss.js';
@@ -385,7 +385,10 @@ export interface RunToolOptions {
   /** Project dir — resolves URL + token. Either this or `url` is required. */
   projectDir?: string;
   url?: string;
+  /** An empty string sends no token, whatever the environment and the project hold. */
   token?: string;
+  /** A token the caller left out, as it is for another server: a refusal names it. */
+  withheld?: WithheldToken;
   /** Tool arguments — JSON object, JSON string, or undefined (→ `{}`). */
   input?: unknown;
   timeoutMs?: number;

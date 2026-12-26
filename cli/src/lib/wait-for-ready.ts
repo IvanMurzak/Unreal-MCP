@@ -4,7 +4,8 @@
 // sockets. Library-safe.
 
 import { resolveConnection, type ResolvedConnection } from '../utils/config.js';
-import { describeServer, probePing, probeTimedOut, serverStateText, tokenProblem } from '../utils/probe.js';
+import { CloudSignIn } from '../utils/cloud-sign-in.js';
+import { askWithRenewal, describeServer, probePing, probeTimedOut, serverStateText, tokenProblem } from '../utils/probe.js';
 import { asError } from '../utils/error.js';
 import { emitProgress } from './progress.js';
 import { listProcesses } from './close.js';
@@ -16,6 +17,9 @@ const DEFAULT_TIMEOUT_MS = 120_000;
 const DEFAULT_INTERVAL_MS = 2_000;
 const DEFAULT_PROBE_TIMEOUT_MS = 4_000;
 
+/** The least a probe gets after a renewal of the sign-in that was sent in time but took longer than the timeout. */
+const AFTER_RENEWAL_MS = 1_000;
+
 const realSleep = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms));
 
 export async function waitForReady(opts: WaitForReadyOptions = {}): Promise<WaitForReadyResult> {
@@ -25,20 +29,20 @@ export async function waitForReady(opts: WaitForReadyOptions = {}): Promise<Wait
   const intervalMs = positive(opts.intervalMs, DEFAULT_INTERVAL_MS);
   const probeTimeoutMs = positive(opts.probeTimeoutMs, DEFAULT_PROBE_TIMEOUT_MS);
 
+  // The timeout covers reading and renewing the sign-in too.
+  const start = now();
+  const deadline = start + timeoutMs;
+  const signIn = new CloudSignIn(opts.machineAuth, () => Math.min(probeTimeoutMs, deadline - now()));
+
   let conn: ResolvedConnection;
   try {
-    conn = await resolveConnection({
-      projectDir: opts.projectDir,
-      url: opts.url,
-      token: opts.token,
-      machineAuth: opts.machineAuth,
-    });
+    conn = await resolveConnection({ projectDir: opts.projectDir, url: opts.url, token: opts.token }, signIn);
   } catch (err) {
     const error = asError(err);
     return { kind: 'failure', success: false, url: '', elapsedMs: 0, attempts: 0, lastReason: error.message, error };
   }
-  const { url, token } = conn;
-  const badToken = tokenProblem(token);
+  const { url } = conn;
+  const badToken = tokenProblem(conn.token);
   if (badToken) return { kind: 'failure', success: false, url, elapsedMs: 0, attempts: 0, lastReason: badToken, error: new Error(badToken), invalidInput: true };
 
   // A project's editor that cannot start its Zen server never answers: say why instead of waiting out the timeout.
@@ -58,18 +62,21 @@ export async function waitForReady(opts: WaitForReadyOptions = {}): Promise<Wait
   // counts once two probes in a row (one interval apart) read it.
   let zenSeen = false;
 
-  const start = now();
-  const deadline = start + timeoutMs;
   let attempts = 0;
   let lastReason = 'no attempts made';
   let server: McpServerStatus | undefined;
 
   emitProgress(opts.onProgress, { phase: 'start', message: `Waiting for ${url} to become ready` });
 
-  while (now() < deadline) {
+  while (attempts === 0 || now() < deadline) {
     attempts += 1;
-    const remainingMs = deadline - now();
-    const probe = await probePing(url, { token, timeoutMs: Math.min(probeTimeoutMs, remainingMs), fetchImpl: opts.fetchImpl });
+    let remainingMs = deadline - now();
+    // Reading the sign-in renewed it for longer than the timeout.
+    if (remainingMs <= 0) remainingMs = AFTER_RENEWAL_MS;
+    const probe = await askWithRenewal(conn, signIn, (token, renewed) => {
+      if (renewed) remainingMs = Math.max(deadline - now(), AFTER_RENEWAL_MS);
+      return probePing(url, { token, timeoutMs: Math.min(probeTimeoutMs, remainingMs), fetchImpl: opts.fetchImpl });
+    });
     if (probe.ok) {
       const elapsedMs = now() - start;
       emitProgress(opts.onProgress, { phase: 'done', message: `Ready after ${elapsedMs}ms (${attempts} attempt(s))` });

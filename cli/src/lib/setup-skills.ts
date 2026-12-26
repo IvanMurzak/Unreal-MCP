@@ -12,8 +12,9 @@ import { emitProgress } from './progress.js';
 import type { McpServerStatus, ProgressCallback } from './types.js';
 import { CLI_NAME } from './cli-guide.js';
 import { buildGuideFiles, RETIRED_SKILL_NAMES, SKILL_METADATA } from './skill-guides.js';
+import { CloudSignIn } from '../utils/cloud-sign-in.js';
 import { resolveConnection, type ResolvedConnection } from '../utils/config.js';
-import { describeServer, probePing, tokenProblem } from '../utils/probe.js';
+import { askWithRenewal, describeServer, probePing, tokenProblem } from '../utils/probe.js';
 import { runSystemTool } from './run-tool.js';
 import { isToolSuccess } from './session.js';
 import { toolErrorText, toolResponseText } from './tool-outcome.js';
@@ -218,16 +219,18 @@ export const EDITOR_SKILLS_STAGING = 'Saved/UnrealMcp/skills-staging';
  * it writes into a staging folder there and this CLI moves the files. Never throws: no editor is an outcome, not an error.
  */
 async function generateEditorSkills(projectDir: string, skillsPath: string, opts: SetupSkillsOptions): Promise<EditorSkillsOutcome> {
+  const timeoutMs = opts.probeTimeoutMs ?? 3000;
+  const signIn = new CloudSignIn({}, () => timeoutMs);
   let conn: ResolvedConnection;
   try {
-    conn = await resolveConnection({ projectDir, url: opts.url, token: opts.token });
+    conn = await resolveConnection({ projectDir, url: opts.url, token: opts.token }, signIn);
   } catch (err) {
     return { generated: false, reachable: false, reason: asError(err).message };
   }
-  const { url, token } = conn;
-  const badToken = tokenProblem(token);
+  const { url } = conn;
+  const badToken = tokenProblem(conn.token);
   if (badToken) return { generated: false, reachable: false, reason: badToken };
-  const probe = await probePing(url, { token, timeoutMs: opts.probeTimeoutMs ?? 3000, fetchImpl: opts.fetchImpl });
+  const probe = await askWithRenewal(conn, signIn, (token) => probePing(url, { token, timeoutMs, fetchImpl: opts.fetchImpl }));
   if (!probe.ok) {
     return { generated: false, reachable: false, reason: `no editor answered at ${url} (${probe.reason})`, server: describeServer(probe, { ...conn, projectDir }) };
   }
@@ -236,7 +239,7 @@ async function generateEditorSkills(projectDir: string, skillsPath: string, opts
   const result = await runSystemTool({
     toolName: 'unreal-skill-generate',
     url,
-    token,
+    token: conn.token ?? '',
     input: { path: staging },
     timeoutMs: 60_000,
     fetchImpl: opts.fetchImpl,

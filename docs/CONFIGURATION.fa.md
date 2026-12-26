@@ -57,7 +57,7 @@
 | `UNREAL_MCP_CONNECTION_MODE` | `Cloud` یا `Custom`. **پیش‌فرض `Cloud` است.** |
 | `UNREAL_MCP_HOST` | URL سرور (حالت Custom)، مثلاً `http://localhost:<port>` |
 | `UNREAL_MCP_CLOUD_URL` | URL بک‌اند ابری (پیش‌فرض ai-game.dev) |
-| `UNREAL_MCP_TOKEN` | توکن احراز هویت (توکن IPC برای sidecar / توکن سرور). **محرمانه — هرگز commit نکنید.** |
+| `UNREAL_MCP_TOKEN` | توکن احراز هویت (توکن IPC برای sidecar / توکن سرور). **محرمانه — هرگز commit نکنید.** `unreal-mcp-cli` توکن درون `.env` را فقط به سروری می‌فرستد که `.env` یا تنظیمات پلاگین مشخص کرده است ([کدام توکن به کدام سرور می‌رود](../cli/docs/commands.md#which-token-goes-to-which-server)). |
 | `UNREAL_MCP_AUTH_OPTION` | `none`، `token` یا `oauth` (احراز هویت سرور محلی) |
 | `UNREAL_MCP_KEEP_CONNECTED` | ذخیره/بازیابی وضعیت اتصال |
 | `UNREAL_MCP_TOOLS` | جایگزینی فهرست ابزارهای فعال (لیست سفید؛ خالی = بدون فیلتر) |

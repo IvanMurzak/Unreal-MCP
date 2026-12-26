@@ -25,7 +25,9 @@ import {
   type ProjectKeyResult,
   type SetupMcpCredential,
 } from '@baizor/gamedev-cli-core';
-import { resolveConnection, appendMcp } from '../utils/config.js';
+import { createMachineCredentialProvider } from '../utils/cloud-sign-in.js';
+import { PLUGIN_SETTINGS, resolveConnection, resolveLocalConnection, appendMcp } from '../utils/config.js';
+import { renewalSignals } from '../utils/signal-hold.js';
 import { asError } from '../utils/error.js';
 import { deriveProjectRoutingPin, resolveLocalBindPort } from '../utils/port.js';
 import { readProjectMarker } from '../utils/project-marker.js';
@@ -97,12 +99,10 @@ export async function setupMcp(opts: SetupMcpOptions): Promise<SetupMcpResult> {
     const transport: McpTransport = opts.transport ?? 'http';
     const projectDir = path.resolve(opts.projectDir ?? process.cwd());
 
-    const conn = await resolveConnection({
-      projectDir,
-      url: opts.url,
-      token: opts.token,
-      machineAuth: opts.machineAuth,
-    });
+    // A stdio entry starts the project's own local server: it never gets the ai-game.dev sign-in or a remote server's token.
+    const conn = transport === 'stdio'
+      ? await resolveLocalConnection(projectDir, opts.token, { envTokenInCloudMode: false })
+      : await resolveConnection({ projectDir, url: opts.url, token: opts.token, machineAuth: opts.machineAuth });
 
     // Build the agent's server-entry props for the chosen transport.
     let props: Record<string, unknown>;
@@ -154,6 +154,11 @@ export async function setupMcp(opts: SetupMcpOptions): Promise<SetupMcpResult> {
       // The port the sidecar binds: a marker portOverride, else the derived one (the editor's Configure does the same).
       const { port } = resolveLocalBindPort({ projectDir, markerPortOverride: readProjectMarker(projectDir)?.portOverride });
       const auth = conn.token ? 'required' : 'none';
+      // The cloud token of the editor's own settings is no news to its user.
+      if (conn.withheld && conn.withheld.from !== PLUGIN_SETTINGS) {
+        warnings.push(`The token in ${conn.withheld.from} is for ${conn.withheld.server}, so it was not written: `
+          + `this config starts the local server ${conn.token ? 'with its own token' : 'without a token'}. To use another one, pass --token <token>.`);
+      }
       props = agent.getStdioProps(serverPath, port, auth, conn.token ?? '');
       // A stdio entry never carries a static http header: drop one a previous Cloud http run wrote,
       // or a live project key would linger in the file.
@@ -188,15 +193,15 @@ export async function setupMcp(opts: SetupMcpOptions): Promise<SetupMcpResult> {
             const lookup = opts.previousProjectKey ?? ((i: string, p: string) => new ProjectKeyStore().get(i, p)?.key);
             previousKey = lookup(issuer, pin);
           }
-          const resolver = opts.projectKeyResolver ?? createProjectKeyResolver(unrealAdapter);
-          const outcome = await resolver({
+          const resolver = opts.projectKeyResolver ?? createProjectKeyResolver(unrealAdapter, createMachineCredentialProvider(opts.machineAuth));
+          const outcome = await renewalSignals.run(() => resolver({
             issuer,
             pin,
             engine: 'unreal',
             label: projectDir,
             machineName: opts.machineName,
             regenerate: opts.regenerateKey === true,
-          });
+          }));
           if (outcome.kind === 'ok') {
             key = outcome;
             warnings.push(...outcome.warnings);

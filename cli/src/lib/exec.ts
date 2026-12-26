@@ -9,11 +9,11 @@ import {
 } from '@baizor/gamedev-cli-core';
 import { runTool } from './run-tool.js';
 import { PreLaunchBuildError } from './open.js';
-import { isAuthFailure, mustStayInCloud, SIGNED_IN_BUT_UNUSABLE_MESSAGE, type CredentialState } from './cloud-auth.js';
+import { isAuthFailure, mustStayInCloud, signInRefusedMessage, type CredentialState } from './cloud-auth.js';
 import { toolErrorText } from './tool-outcome.js';
 import { readUProject } from '../utils/project.js';
 import * as path from 'path';
-import { isToolSuccess, openProjectSession, sessionFailureMessage, type UnrealSessionOptions } from './session.js';
+import { isToolSuccess, openProjectSession, requireSendableToken, sessionCallAuth, sessionFailureMessage, type UnrealSessionOptions } from './session.js';
 import { asError } from '../utils/error.js';
 import type { RunToolFailure, RunToolOptions, RunToolResult } from './types.js';
 
@@ -112,7 +112,7 @@ export async function execPython(options: ExecPythonOptions): Promise<ExecPython
     options.onStatus?.('Cloud mode: running in the editor connected to ai-game.dev...');
     const result = await invoke({ toolName: PYTHON_EXEC_TOOL, projectDir: projectRoot, input, timeoutMs: options.timeoutMs ?? DEFAULT_EXEC_TIMEOUT_MS });
     if (result.kind === 'success') return { kind: 'success', success: true, baseUrl: new URL(result.endpoint).origin, source: 'running', data: result.data };
-    if (isAuthFailure(result)) return { kind: 'failure', success: false, reason: 'not-authenticated', message: SIGNED_IN_BUT_UNUSABLE_MESSAGE };
+    if (isAuthFailure(result)) return { kind: 'failure', success: false, reason: 'not-authenticated', message: await signInRefusedMessage(projectRoot, result) };
     return { kind: 'failure', success: false, reason: 'tool-failed', toolFailure: result, message: toolErrorText(result), error: result.error };
   }
 
@@ -131,6 +131,7 @@ export async function execPython(options: ExecPythonOptions): Promise<ExecPython
       onWarning: options.onWarning,
       ...options.sessionOptions,
     });
+    requireSendableToken(opened.connection);
   } catch (err) {
     const error = asError(err);
     return { kind: 'failure', success: false, reason: 'invalid-input', message: error.message, error };
@@ -157,7 +158,7 @@ export async function execPython(options: ExecPythonOptions): Promise<ExecPython
   const call = (): Promise<RunToolResult> => invoke({
     toolName: PYTHON_EXEC_TOOL,
     url: ready.ready,
-    ...(connection.token ? { token: connection.token } : {}),
+    ...sessionCallAuth(connection),
     input,
     timeoutMs: options.timeoutMs ?? DEFAULT_EXEC_TIMEOUT_MS,
   });

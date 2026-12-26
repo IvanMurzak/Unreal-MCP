@@ -7,7 +7,8 @@ import * as path from 'path';
 import { PACKAGE_NAME, PACKAGE_VERSION } from '../version.js';
 import { readUProject } from '../utils/project.js';
 import { resolveConnection } from '../utils/config.js';
-import { describeServer, probePing, tokenProblem } from '../utils/probe.js';
+import { CloudSignIn } from '../utils/cloud-sign-in.js';
+import { askWithRenewal, DEFAULT_PROBE_TIMEOUT_MS, describeServer, probePing, tokenProblem } from '../utils/probe.js';
 import { asError } from '../utils/error.js';
 import { blockingDialogOfProject } from './editor-modal.js';
 import { listEditorDialogs } from './editor-dialogs.js';
@@ -75,12 +76,9 @@ export async function getStatus(opts: StatusOptions = {}): Promise<StatusReport>
   // Resolve a connection when we have either a project or an explicit URL.
   if (projectDir || opts.url) {
     try {
-      const conn = await resolveConnection({
-        projectDir,
-        url: opts.url,
-        token: opts.token,
-        machineAuth: opts.machineAuth,
-      });
+      // `status` answers in a few seconds: it waits for the credential store no longer than for the server.
+      const signIn = new CloudSignIn(opts.machineAuth, () => opts.probeTimeoutMs ?? DEFAULT_PROBE_TIMEOUT_MS);
+      const conn = await resolveConnection({ projectDir, url: opts.url, token: opts.token }, signIn);
       report.connection = { url: conn.url, source: conn.source, hasToken: conn.token !== undefined };
 
       const badToken = opts.noProbe ? undefined : tokenProblem(conn.token);
@@ -88,11 +86,9 @@ export async function getStatus(opts: StatusOptions = {}): Promise<StatusReport>
         report.reachable = false;
         report.probeReason = badToken;
       } else if (!opts.noProbe) {
-        const probe = await probePing(conn.url, {
-          token: conn.token,
-          timeoutMs: opts.probeTimeoutMs,
-          fetchImpl: opts.fetchImpl,
-        });
+        const probe = await askWithRenewal(conn, signIn, (token) =>
+          probePing(conn.url, { token, timeoutMs: opts.probeTimeoutMs, fetchImpl: opts.fetchImpl }));
+        report.connection.hasToken = conn.token !== undefined;
         report.reachable = probe.ok;
         report.probeReason = probe.ok ? undefined : probe.reason;
         report.server = describeServer(probe, { ...conn, projectDir });

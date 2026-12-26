@@ -51,7 +51,7 @@
 | `UNREAL_MCP_CONNECTION_MODE` | `Cloud` 或 `Custom`。**默认为 `Cloud`。** |
 | `UNREAL_MCP_HOST` | 服务器 URL（Custom 模式），例如 `http://localhost:<port>` |
 | `UNREAL_MCP_CLOUD_URL` | 云后端 URL（默认为 ai-game.dev） |
-| `UNREAL_MCP_TOKEN` | 认证令牌（边车进程 IPC 令牌 / 服务器令牌）。**机密——切勿提交。** |
+| `UNREAL_MCP_TOKEN` | 认证令牌（边车进程 IPC 令牌 / 服务器令牌）。**机密——切勿提交。** 对于 `.env` 中的令牌，`unreal-mcp-cli` 只会发送给 `.env` 或插件设置所指定的服务器（[哪个令牌发送给哪个服务器](../cli/docs/commands.md#which-token-goes-to-which-server)）。 |
 | `UNREAL_MCP_AUTH_OPTION` | `none`、`token` 或 `oauth`（本地服务器认证） |
 | `UNREAL_MCP_KEEP_CONNECTED` | 保存/恢复连接状态 |
 | `UNREAL_MCP_TOOLS` | 启用工具的覆盖设置（白名单；为空 = 不过滤） |
