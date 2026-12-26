@@ -677,6 +677,41 @@ export interface AutoInstallEngineResult {
 }
 
 // ---------------------------------------------------------------------------
+// MCP server state (status, wait-for-ready)
+// ---------------------------------------------------------------------------
+
+/**
+ * What the MCP server's answer to a `ping` means (the same names in every engine CLI):
+ * - `ready`: the editor answered through the server, tools can be called;
+ * - `no-editor`: the server is fine, no Unreal Editor is connected to it;
+ * - `sign-in-refused`: HTTP 401 / 403;
+ * - `server-error`: any other answer that is no ping result (a busy server, a proxy, a wrong URL);
+ * - `unreachable`: no answer.
+ */
+export type McpServerState = 'ready' | 'no-editor' | 'sign-in-refused' | 'server-error' | 'unreachable';
+
+/** The error code of each {@link McpServerState} but `ready`. */
+export type McpServerErrorCode = 'NO_EDITOR_CONNECTED' | 'NOT_AUTHENTICATED' | 'SERVER_ERROR' | 'UNREACHABLE';
+
+export interface McpServerStatus {
+  url: string;
+  /**
+   * The SERVER answered, whatever it said: true in every state but `unreachable`. Not {@link StatusReport.reachable},
+   * which is true only when the EDITOR answered (`state: 'ready'`).
+   */
+  reachable: boolean;
+  state: McpServerState;
+  /** Short cause (`HTTP 503`, `connection refused`); absent when `ready`. */
+  reason?: string;
+  /** The status of the server's answer; absent when `ready` or `unreachable`. */
+  httpStatus?: number;
+  /** Absent when `ready`. */
+  code?: McpServerErrorCode;
+  /** What is wrong and what to do about it; absent when `ready`. */
+  message?: string;
+}
+
+// ---------------------------------------------------------------------------
 // wait-for-ready
 // ---------------------------------------------------------------------------
 
@@ -688,7 +723,7 @@ export interface WaitForReadyOptions {
   timeoutMs?: number;
   /** Poll interval. Default 2000 ms. */
   intervalMs?: number;
-  /** Per-probe timeout. Default 4000 ms. */
+  /** Per-probe timeout, never longer than the time left. Default 4000 ms. */
   probeTimeoutMs?: number;
   fetchImpl?: typeof fetch;
   /** Injectable clock for tests. */
@@ -718,8 +753,14 @@ export interface WaitForReadyFailure {
   url: string;
   elapsedMs: number;
   attempts: number;
+  /** Short cause of the last failed ping (`HTTP 503`); {@link server} says what it means. */
   lastReason: string;
+  /** On a timeout its message ends with {@link server}'s advice. */
   error: Error;
+  /** The wait never began: an input is unusable (a token HTTP cannot carry), so trying again does not help. */
+  invalidInput?: true;
+  /** The server at the last ping; absent when none was sent. */
+  server?: McpServerStatus;
   /** The wait stopped early: the project's editor cannot start its Zen storage server (its log says so). */
   zenPortConflict?: ZenPortConflict;
 }
@@ -767,9 +808,15 @@ export interface StatusReport {
     source: string;
     hasToken: boolean;
   };
-  /** Live probe result; absent when `noProbe`. */
+  /**
+   * The EDITOR answered the live ping (`server.state` is `ready`); absent when `noProbe`. False also for a server that
+   * runs without an editor or refuses the sign-in: {@link server} tells those apart.
+   */
   reachable?: boolean;
+  /** Short cause when {@link reachable} is false (`HTTP 503`), or why no connection could be resolved. */
   probeReason?: string;
+  /** What the MCP server answered, and what to do about it; absent when it was not asked (`noProbe`, no connection, an unusable token). */
+  server?: McpServerStatus;
   /** Running editors of the project; absent without a project or with `detectEditor: false`. */
   editor?: {
     running: boolean;

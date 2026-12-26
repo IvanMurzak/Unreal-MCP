@@ -34,9 +34,17 @@ export const setupSkillsCommand = new Command('setup-skills')
       return;
     }
     const editor = result.editorSkills;
-    if (editor?.generated) ui.success(`Editor skills (unreal-rql with the extension guides, one per tool): ${editor.message}.`);
-    else if (editor?.reachable) ui.warn(`The editor did not write its skills: ${editor.reason}`);
-    if (editor && !editor.generated) ui.info(EDITOR_SKILLS_HINT);
+    if (editor?.generated) {
+      ui.success(`Editor skills (unreal-rql with the extension guides, one per tool): ${editor.message}.`);
+    } else if (editor?.reachable) {
+      ui.warn(`The editor did not write its skills: ${editor.reason}`);
+      ui.info(EDITOR_SKILLS_HINT);
+    } else if (editor?.server?.state === 'no-editor' || editor?.server?.state === 'unreachable') {
+      ui.info(EDITOR_SKILLS_HINT);
+    } else if (editor) {
+      // A refused sign-in, a server error or a bad token: starting the editor (the hint) does not help.
+      ui.warn(`The editor was not asked for its skills: ${editor.server?.message ?? editor.reason}`);
+    }
     if (result.skipped.length > 0 && !result.written) {
       ui.info(`Not written: ${result.skipped.join(', ')} (see the warning above).`);
       return;

@@ -4,10 +4,11 @@ import { awaitingInputMessage, describeDialog } from '../lib/editor-dialogs.js';
 import { isUnrealProjectDir } from '../utils/project.js';
 import { ExitCode } from '../utils/exit-codes.js';
 import { CommandOutput, FAILURE, formatOption } from '../utils/output.js';
+import { serverStateText } from '../utils/probe.js';
 import * as ui from '../utils/ui.js';
 
 export const statusCommand = new Command('status')
-  .description('Report package, project, plugin, running editor and live connection status (exit 18 when a modal dialog blocks the editor, 7 when it cannot start its Zen server)')
+  .description('Report package, project, plugin, running editor and live connection status (exit 18 when a modal dialog blocks the editor, 7 when it cannot start its Zen server; else 0, whatever the MCP server answers)')
   .option('-p, --path <dir>', 'Unreal project directory (defaults to cwd when it holds a .uproject)')
   .option('--url <url>', 'Explicit MCP server URL override')
   .option('--token <token>', 'Bearer token override')
@@ -57,9 +58,14 @@ export const statusCommand = new Command('status')
         ui.heading('Connection:');
         ui.label('status', `could not resolve${report.probeReason ? ` (${report.probeReason})` : ''}`);
       }
-      if (report.reachable !== undefined) {
+      if (report.server) {
         ui.heading('MCP server:');
-        ui.label('reachable', report.reachable ? 'yes' : `no (${report.probeReason})`);
+        ui.label('state', serverStateText(report.server));
+        // A blocked editor is the cause: its own message below says what to do.
+        if (report.server.message && modal === undefined && !zen) ui.warn(report.server.message);
+      } else if (report.reachable === false) {
+        ui.heading('MCP server:');
+        ui.label('state', `not asked (${report.probeReason})`);
       }
     }
 

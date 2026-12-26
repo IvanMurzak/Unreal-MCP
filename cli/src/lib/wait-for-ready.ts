@@ -1,16 +1,16 @@
-// `wait-for-ready` — poll the project's MCP server `ping` endpoint until it
-// responds 2xx or the overall timeout elapses. Clock + sleep + fetch are
+// `wait-for-ready` — poll the project's MCP server `ping` endpoint until the
+// editor answers it or the overall timeout elapses. Clock + sleep + fetch are
 // injectable so the loop is fully unit-testable without real time or
 // sockets. Library-safe.
 
-import { resolveConnection } from '../utils/config.js';
-import { probePing } from '../utils/probe.js';
+import { resolveConnection, type ResolvedConnection } from '../utils/config.js';
+import { describeServer, probePing, probeTimedOut, serverStateText, tokenProblem } from '../utils/probe.js';
 import { asError } from '../utils/error.js';
 import { emitProgress } from './progress.js';
 import { listProcesses } from './close.js';
 import { cachedZenHolder, editorsWritingProjectLog, zenPortConflictOfProject } from './editor-zen.js';
 import { readUProject } from '../utils/project.js';
-import type { WaitForReadyOptions, WaitForReadyResult } from './types.js';
+import type { McpServerStatus, WaitForReadyOptions, WaitForReadyResult } from './types.js';
 
 const DEFAULT_TIMEOUT_MS = 120_000;
 const DEFAULT_INTERVAL_MS = 2_000;
@@ -25,21 +25,21 @@ export async function waitForReady(opts: WaitForReadyOptions = {}): Promise<Wait
   const intervalMs = positive(opts.intervalMs, DEFAULT_INTERVAL_MS);
   const probeTimeoutMs = positive(opts.probeTimeoutMs, DEFAULT_PROBE_TIMEOUT_MS);
 
-  let url = '';
-  let token: string | undefined;
+  let conn: ResolvedConnection;
   try {
-    const conn = await resolveConnection({
+    conn = await resolveConnection({
       projectDir: opts.projectDir,
       url: opts.url,
       token: opts.token,
       machineAuth: opts.machineAuth,
     });
-    url = conn.url;
-    token = conn.token;
   } catch (err) {
     const error = asError(err);
-    return { kind: 'failure', success: false, url, elapsedMs: 0, attempts: 0, lastReason: error.message, error };
+    return { kind: 'failure', success: false, url: '', elapsedMs: 0, attempts: 0, lastReason: error.message, error };
   }
+  const { url, token } = conn;
+  const badToken = tokenProblem(token);
+  if (badToken) return { kind: 'failure', success: false, url, elapsedMs: 0, attempts: 0, lastReason: badToken, error: new Error(badToken), invalidInput: true };
 
   // A project's editor that cannot start its Zen server never answers: say why instead of waiting out the timeout.
   const project = opts.projectDir ? readUProject(opts.projectDir) : null;
@@ -62,26 +62,32 @@ export async function waitForReady(opts: WaitForReadyOptions = {}): Promise<Wait
   const deadline = start + timeoutMs;
   let attempts = 0;
   let lastReason = 'no attempts made';
+  let server: McpServerStatus | undefined;
 
   emitProgress(opts.onProgress, { phase: 'start', message: `Waiting for ${url} to become ready` });
 
   while (now() < deadline) {
     attempts += 1;
-    const probe = await probePing(url, { token, timeoutMs: probeTimeoutMs, fetchImpl: opts.fetchImpl });
+    const remainingMs = deadline - now();
+    const probe = await probePing(url, { token, timeoutMs: Math.min(probeTimeoutMs, remainingMs), fetchImpl: opts.fetchImpl });
     if (probe.ok) {
       const elapsedMs = now() - start;
       emitProgress(opts.onProgress, { phase: 'done', message: `Ready after ${elapsedMs}ms (${attempts} attempt(s))` });
       return { kind: 'success', success: true, url, elapsedMs, attempts };
     }
-    lastReason = probe.reason;
+    // A last probe cut short by the deadline says nothing new: keep what the server answered before.
+    if (server === undefined || remainingMs >= probeTimeoutMs || !probeTimedOut(probe)) {
+      lastReason = probe.reason;
+      server = describeServer(probe, { ...conn, projectDir: opts.projectDir });
+    }
     const zenPortConflict = zenConflict();
     const zenConfirmed = zenPortConflict !== undefined && zenSeen;
     zenSeen = zenPortConflict !== undefined;
     if (zenPortConflict && zenConfirmed) {
       const elapsedMs = now() - start;
-      return { kind: 'failure', success: false, url, elapsedMs, attempts, lastReason: zenPortConflict.message, error: new Error(zenPortConflict.message), zenPortConflict };
+      return { kind: 'failure', success: false, url, elapsedMs, attempts, lastReason: zenPortConflict.message, error: new Error(zenPortConflict.message), server, zenPortConflict };
     }
-    emitProgress(opts.onProgress, { phase: 'info', message: `Not ready (${probe.reason}) — retrying` });
+    emitProgress(opts.onProgress, { phase: 'info', message: `Not ready (MCP server: ${serverStateText(server)}) — retrying` });
 
     const remaining = deadline - now();
     if (remaining <= 0) break;
@@ -96,7 +102,8 @@ export async function waitForReady(opts: WaitForReadyOptions = {}): Promise<Wait
     elapsedMs,
     attempts,
     lastReason,
-    error: new Error(`Timed out after ${elapsedMs}ms waiting for ${url} (last: ${lastReason}).`),
+    error: new Error(`Timed out after ${elapsedMs}ms waiting for ${url} (last: ${lastReason}).${server?.message ? ` ${server.message}` : ''}`),
+    ...(server ? { server } : {}),
   };
 }
 

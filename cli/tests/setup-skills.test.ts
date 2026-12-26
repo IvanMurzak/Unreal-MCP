@@ -10,13 +10,13 @@ import { probePing } from '../src/utils/probe.js';
 import { runSystemTool } from '../src/lib/run-tool.js';
 
 // The editor step: no editor answers unless a test says so (the probe never reaches the network).
-vi.mock('../src/utils/probe.js', () => ({ probePing: vi.fn() }));
+vi.mock('../src/utils/probe.js', async (original) => ({ ...(await original<typeof import('../src/utils/probe.js')>()), probePing: vi.fn() }));
 vi.mock('../src/lib/run-tool.js', () => ({ runSystemTool: vi.fn() }));
 const probeMock = vi.mocked(probePing);
 const systemToolMock = vi.mocked(runSystemTool);
 beforeEach(() => {
   probeMock.mockReset();
-  probeMock.mockResolvedValue({ ok: false, baseUrl: 'http://127.0.0.1:1', reason: 'connection refused' });
+  probeMock.mockResolvedValue({ ok: false, baseUrl: 'http://127.0.0.1:1', state: 'unreachable', reason: 'connection refused' });
   systemToolMock.mockReset();
 });
 
