@@ -37,6 +37,7 @@ else:
 # POSIX: owned processes lead their own process group, so kill_owned can stop the whole tree.
 NEW_SESSION = os.name != "nt"
 LOG_TAIL = 100  # editor.log lines a failed run prints
+STOP_SECONDS = 180  # how long a killed process may take to end: over 30 s on a Windows runner at 100% CPU
 
 
 def sync_template(template: Path, dest: Path) -> None:
@@ -233,18 +234,27 @@ def check_report(report: Path, selected: list[str], core_tests: bool = True) -> 
 
 
 def kill_owned(process: subprocess.Popen) -> None:
+    """Kills the process tree and waits for its end. A stop that takes too long is logged, never raised: it must not
+    fail a run whose report is good, nor hide the error of one that failed."""
     if NEW_SESSION:
         # Even after the leader exited: its group (e.g. ShaderCompileWorker) may still be alive.
         try:
             os.killpg(process.pid, signal.SIGKILL)
-        except ProcessLookupError:
+        except (ProcessLookupError, PermissionError):  # macOS: EPERM for a group with only an unreaped leader left
             pass
     elif process.poll() is None:
         stopped = subprocess.run(["taskkill", "/PID", str(process.pid), "/T", "/F"], check=False, capture_output=True)
         if stopped.returncode and process.poll() is None:
             print(f"Owned process {process.pid} tree stop failed: {stopped.stdout!r} {stopped.stderr!r}", flush=True)
-            process.kill()
-    process.wait(timeout=30)
+            try:
+                process.kill()
+            except PermissionError:  # Windows: it is already terminating
+                pass
+    try:
+        process.wait(timeout=STOP_SECONDS)
+    except subprocess.TimeoutExpired:
+        print(f"WARNING: owned process {process.pid} is still running {STOP_SECONDS} s after its kill; "
+              "going on without it (it may still hold its files)", flush=True)
 
 
 def editor_state(editor: subprocess.Popen) -> str:
