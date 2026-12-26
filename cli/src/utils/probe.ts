@@ -161,8 +161,11 @@ const CODE_OF: Record<ProbeFailure['state'], McpServerErrorCode> = {
   unreachable: 'UNREACHABLE',
 };
 
-/** The probe's result as the public `server` object, with what to do about a failure. `conn`: the connection asked. */
-export function describeServer(result: ProbeResult, conn: Pick<ResolvedConnection, 'url' | 'source' | 'cloud'>): McpServerStatus {
+/** The connection that was asked: it decides how the user signs in or starts the server. */
+type AskedConnection = Pick<ResolvedConnection, 'url' | 'source' | 'cloud'>;
+
+/** The probe's result as the public `server` object, with what to do about a failure. */
+export function describeServer(result: ProbeResult, conn: AskedConnection): McpServerStatus {
   if (result.ok) return { url: conn.url, reachable: true, state: 'ready' };
   return {
     url: conn.url,
@@ -197,7 +200,7 @@ function quotedServerText(text: string | undefined): string {
   return `: ${text.replace(/\s+/g, ' ')}`;
 }
 
-function failureMessage(failure: ProbeFailure, conn: Pick<ResolvedConnection, 'url' | 'source' | 'cloud'>): string {
+function failureMessage(failure: ProbeFailure, conn: AskedConnection): string {
   const { url } = conn;
   const { reason, httpStatus = 0 } = failure;
   const answer = `${reason}${quotedServerText(failure.serverText)}`;
