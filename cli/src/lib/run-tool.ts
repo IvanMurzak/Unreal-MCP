@@ -9,7 +9,7 @@ import { resolveConnection, type ResolvedConnection } from '../utils/config.js';
 import { asError } from '../utils/error.js';
 import { networkFailureReason } from '@baizor/gamedev-cli-core';
 import { fetchWithTimeout } from '../utils/http.js';
-import { askWithRenewal, signInAdvice } from '../utils/probe.js';
+import { askWithRenewal, signInAdvice, tokenProblem } from '../utils/probe.js';
 import type {
   RunToolFailure,
   RunToolFailureReason,
@@ -18,6 +18,9 @@ import type {
 } from './types.js';
 
 const DEFAULT_TIMEOUT_MS = 60_000;
+
+/** The longest wait for the credential store's lock: a folder that is not writable looks locked for ever. */
+const MAX_LOCK_WAIT_MS = 5_000;
 
 export async function runTool(opts: RunToolOptions): Promise<RunToolResult> {
   return invokeTool('/api/tools', opts);
@@ -31,8 +34,10 @@ async function invokeTool(routePrefix: string, opts: RunToolOptions): Promise<Ru
   const invalid = validateOptions(opts);
   if (invalid) return invalid;
 
-  const signIn = new CloudSignIn(opts.machineAuth);
-  let conn: ResolvedConnection;
+  let conn: ResolvedConnection | undefined;
+  // Waited for once: when the sign-in could not be read before the call, a refused call does not wait again.
+  const signIn = new CloudSignIn(opts.machineAuth, () =>
+    conn?.signIn && conn.token === undefined ? 0 : Math.min(timeoutOf(opts), MAX_LOCK_WAIT_MS));
   try {
     conn = await resolveConnection({ projectDir: opts.projectDir, url: opts.url, token: opts.token }, signIn);
   } catch (err) {
@@ -43,6 +48,9 @@ async function invokeTool(routePrefix: string, opts: RunToolOptions): Promise<Ru
       error: err instanceof Error ? err : undefined,
     });
   }
+
+  const badToken = tokenProblem(conn.token);
+  if (badToken) return makeFailure({ endpoint: '', reason: 'invalid-input', message: badToken });
 
   const body = serializeInput(opts.input);
   if ('error' in body) {
@@ -56,9 +64,13 @@ async function invokeTool(routePrefix: string, opts: RunToolOptions): Promise<Ru
   return { ...result, message: `${text}. ${signInAdvice({ ...conn, withheld: conn.withheld ?? opts.withheld })}` };
 }
 
+function timeoutOf({ timeoutMs }: RunToolOptions): number {
+  return typeof timeoutMs === 'number' && timeoutMs > 0 ? timeoutMs : DEFAULT_TIMEOUT_MS;
+}
+
 async function post(endpoint: string, token: string | undefined, json: string, opts: RunToolOptions): Promise<RunToolResult> {
   const fetchImpl = opts.fetchImpl ?? globalThis.fetch;
-  const timeoutMs = typeof opts.timeoutMs === 'number' && opts.timeoutMs > 0 ? opts.timeoutMs : DEFAULT_TIMEOUT_MS;
+  const timeoutMs = timeoutOf(opts);
 
   // `timedOut` lets `classifyFetchError` tell OUR timeout's AbortError apart
   // from a caller-supplied `opts.signal` cancellation: `fetchWithTimeout`

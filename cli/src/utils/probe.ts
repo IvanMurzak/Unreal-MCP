@@ -119,7 +119,7 @@ export async function askWithRenewal<T extends { httpStatus?: number }>(
   const answer = await ask(conn.token, false);
   if (!conn.signIn || answer.httpStatus !== 401) return answer;
   // No token: the store was busy when it was read.
-  const token = await (conn.token === undefined ? signIn.read() : signIn.renew());
+  const token = await (conn.token === undefined ? signIn.read(conn.url) : signIn.renew(conn.url));
   if (token === undefined) return answer;
   conn.token = token;
   return ask(token, true);

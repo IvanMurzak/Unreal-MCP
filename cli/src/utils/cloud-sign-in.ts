@@ -101,23 +101,25 @@ export class CloudSignIn {
     }
   }
 
-  /** The stored access token, renewed when it is about to expire; undefined when there is no usable one. */
-  async read(): Promise<string | undefined> {
+  /** The stored access token for `cloudUrl`, renewed when it is about to expire; undefined when there is no usable one. */
+  async read(cloudUrl?: string): Promise<string | undefined> {
     if (this.auth.readToken) return this.auth.readToken();
-    return this.call(() => this.provider.getAccessToken({ family: 'plugin' }));
+    return this.call(() => this.provider.getAccessToken({ family: 'plugin' }), cloudUrl);
   }
 
   /** The new access token after the server refused the stored one; undefined when it did not work. */
-  async renew(): Promise<string | undefined> {
+  async renew(cloudUrl?: string): Promise<string | undefined> {
     if (this.auth.readToken) return undefined;
-    return this.call(async () => (await this.provider.refresh({ family: 'plugin' })).accessToken);
+    return this.call(async () => (await this.provider.refresh({ family: 'plugin' })).accessToken, cloudUrl);
   }
 
-  private async call(run: () => Promise<string | undefined>): Promise<string | undefined> {
+  private async call(run: () => Promise<string | undefined>, cloudUrl: string | undefined): Promise<string | undefined> {
     if (this.sends > 0) return undefined;
     this.deadline = Date.now() + this.limitMs();
     try {
-      return await renewalSignals.run(run);
+      const token = await renewalSignals.run(run);
+      // Asked after the token was read: a `login` to another server may have replaced the sign-in since the command started.
+      return cloudUrl === undefined || this.isFor(cloudUrl) ? token : undefined;
     } catch (err) {
       verbose(`The ai-game.dev sign-in cannot be used: ${describeErrorWithCause(err)}`);
       return undefined;

@@ -1,10 +1,10 @@
 import { Command } from 'commander';
 import { DEFAULT_SESSION_IDLE_SECONDS } from '@baizor/gamedev-cli-core';
 import { openProject } from '../lib/open.js';
-import { NULLRHI_OPTION_HELP, openEditorSession, prepareGuiOpen } from '../lib/session.js';
+import { NULLRHI_OPTION_HELP, openEditorSession, prepareGuiOpen, projectRootOf } from '../lib/session.js';
 import type { AuthOption, McpTransport } from '../lib/types.js';
 import { pidSuffix } from '../lib/progress.js';
-import { isAbsoluteLoopbackHost } from '../utils/port.js';
+import { opensOnLocalServer } from '../utils/config.js';
 import * as ui from '../utils/ui.js';
 import { parseWholeNumber } from '../utils/output.js';
 
@@ -56,7 +56,9 @@ export const openCommand = new Command('open')
       '--startup-dismiss-poll-interval-ms',
       1000,
     );
-    if (!(await stopOwnHeadlessEditor(pathArg, opts))) return;
+    // --token is for the server the new editor connects to: the headless editor's server only when that is a local one.
+    const local = opensOnLocalServer(projectRootOf(pathArg), { host: opts.host, connectionMode: opts.connectionMode });
+    if (!(await stopOwnHeadlessEditor(pathArg, local ? opts.token : undefined))) return;
     const spinner = ui.startSpinner('Opening Unreal project...');
     const result = await openProject({
       projectDir: pathArg,
@@ -101,11 +103,8 @@ export const openCommand = new Command('open')
  * A window over our own headless editor: stop that one first (a second editor on the project would fail).
  * False when the open must not go on (already open with a window, or the headless editor did not quit).
  */
-async function stopOwnHeadlessEditor(pathArg: string | undefined, opts: Record<string, unknown>): Promise<boolean> {
-  // --token is for the server the new editor connects to: that is the headless editor's server only when it is a local one.
-  const host = opts.host as string | undefined;
-  const local = host === undefined ? (opts.connectionMode as string | undefined)?.toLowerCase() !== 'cloud' : isAbsoluteLoopbackHost(host);
-  const prepared = await prepareGuiOpen({ projectDir: pathArg, token: local ? (opts.token as string | undefined) : undefined });
+async function stopOwnHeadlessEditor(pathArg: string | undefined, token: string | undefined): Promise<boolean> {
+  const prepared = await prepareGuiOpen({ projectDir: pathArg, token });
   if (prepared.kind === 'failure') {
     ui.error(prepared.message);
     process.exitCode = 1;
@@ -128,7 +127,7 @@ async function openSession(pathArg: string | undefined, opts: Record<string, unk
   const idleSeconds = opts.idle === undefined ? undefined : parseWholeNumber(opts.idle as string, '--idle', 0);
   const mode = opts.headless === true ? 'headless' : 'window';
   // `open --idle` asks for a window: a warm headless editor would otherwise be reused and no window would open.
-  if (mode === 'window' && !(await stopOwnHeadlessEditor(pathArg, opts))) return;
+  if (mode === 'window' && !(await stopOwnHeadlessEditor(pathArg, opts.token as string | undefined))) return;
   const spinner = ui.startSpinner(mode === 'headless' ? 'Opening Unreal project (headless)...' : 'Opening Unreal project...');
   const result = await openEditorSession({
     projectDir: pathArg,

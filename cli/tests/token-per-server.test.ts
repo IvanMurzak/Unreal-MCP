@@ -98,13 +98,18 @@ describe('setup-mcp --transport stdio starts the local server: its config holds 
     ['remote host', { config: REMOTE_CONFIG }, undefined],
     ['local token', { config: LOCAL_CONFIG }, LOCAL],
     ['--token', { config: REMOTE_CONFIG, args: ['--token', GIVEN] }, GIVEN],
-  ] as [string, Setup, string | undefined][])('%s', async (_name, setup, expected) => {
+    ['Cloud, the environment token', { config: CLOUD_CONFIG, env: { UNREAL_MCP_TOKEN: GIVEN } }, undefined, 'the environment variable UNREAL_MCP_TOKEN'],
+    ['remote host, the environment token', { config: REMOTE_CONFIG, env: { UNREAL_MCP_TOKEN: GIVEN } }, undefined, 'the environment variable UNREAL_MCP_TOKEN'],
+    ['local server, the environment token', { config: LOCAL_CONFIG, env: { UNREAL_MCP_TOKEN: GIVEN } }, GIVEN],
+  ] as [string, Setup, string | undefined, string?][])('%s', async (_name, setup, expected, left) => {
     world.signIn();
     set(world, setup);
-    await world.run(['setup-mcp', 'claude-code', '--path', world.dir, '--transport', 'stdio', ...(setup.args ?? [])], { UNREAL_MCP_SERVER_PATH: process.execPath });
+    const { output } = await world.run(['setup-mcp', 'claude-code', '--path', world.dir, '--transport', 'stdio', ...(setup.args ?? [])], { ...setup.env, UNREAL_MCP_SERVER_PATH: process.execPath });
     const written = fs.readFileSync(path.join(world.dir, '.mcp.json'), 'utf-8');
     expect(/tok-\w+/.exec(written)?.[0]).toBe(expected);
     expect(written).toContain(expected ? 'authorization=required' : 'authorization=none');
+    if (left) expect(output).toContain(`The token in ${left} is for`);
+    if (expected) expect(output).not.toContain('was not written');
   }, 30_000);
 });
 

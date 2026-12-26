@@ -85,8 +85,20 @@ export class World {
     });
   });
 
-  static async create(): Promise<World> {
+  /** The local server's port follows from the folder: another folder when a parallel test (or anything else) has it. */
+  static async create(attempts = 5): Promise<World> {
     const world = new World();
+    try {
+      return await world.listen();
+    } catch (err) {
+      await world.dispose();
+      if (attempts <= 1 || (err as NodeJS.ErrnoException).code !== 'EADDRINUSE') throw err;
+      return World.create(attempts - 1);
+    }
+  }
+
+  private async listen(): Promise<World> {
+    const world = this;
     writeUProject(world.dir, 'Game');
     const { port } = resolveLocalBindPort({ projectDir: world.dir });
     world.localUrl = `http://localhost:${port}`;

@@ -1,5 +1,6 @@
 // How the CLI renews the stored ai-game.dev sign-in, and what a signal does meanwhile (DEV-968, DEV-982).
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import * as fs from 'node:fs';
 import { MachineCredentialLock } from '@baizor/gamedev-cli-core';
 import { runTool } from '../src/lib/run-tool.js';
 import { CloudSignIn } from '../src/utils/cloud-sign-in.js';
@@ -94,6 +95,23 @@ describe('a refused sign-in is renewed once', () => {
   }, 30_000);
 });
 
+it.each([['run-tool', 'x', '--no-start'], ['run-system-tool', 'x', '--no-start'], ['exec', '1']])('a --token with a line break is refused and not printed: %s', async (...command) => {
+  const { exitCode, output } = await world.run([...command, '--token', `${GIVEN}\nb`]); // `run` finds a printed token
+  expect(exitCode).not.toBe(0);
+  expect(output).toContain('the token contains a line break');
+  expect(world.cloud.got).toEqual([]);
+}, 30_000);
+
+it('a login to another server meanwhile: its token is not for the server the command asks', async () => {
+  const auth = { storeBaseDir: world.store.baseDirectory, fetchImpl: async () => Response.json({ access_token: FRESH, refresh_token: 'refresh-2', expires_in: 3600 }) };
+  world.signIn();
+  expect(await new CloudSignIn(auth).read(CLOUD)).toBe(STALE);
+  world.signIn(3_600_000, REMOTE);
+  expect(await new CloudSignIn(auth).read(CLOUD)).toBeUndefined();
+  expect(await new CloudSignIn(auth).renew(CLOUD)).toBeUndefined();
+  expect(await new CloudSignIn(auth).read(REMOTE)).toBe(FRESH);
+});
+
 describe('a store that cannot be written', () => {
   const READ_ONLY = { TEST_READ_ONLY: '1' };
 
@@ -110,6 +128,31 @@ describe('a store that cannot be written', () => {
     expect(world.presented).toEqual([]);
   }, 30_000);
 
+  const notRoot = process.platform !== 'win32' && process.getuid?.() !== 0;
+  it.skipIf(!notRoot).each([['refused', 3_600_000], ['expired', -60_000]])('a folder that is not writable looks locked: run-tool waits for it once, within --timeout (%s)', async (_name, ttl) => {
+    world.signIn(ttl);
+    fs.chmodSync(world.store.baseDirectory, 0o555);
+    try {
+      const started = Date.now();
+      const { exitCode, envelope } = await world.json('run-tool', 'x', '--no-start', '--timeout', '2000');
+      expect([exitCode, envelope.errors[0].code]).toEqual([6, 'NOT_AUTHENTICATED']);
+      expect(Date.now() - started).toBeLessThan(3900); // twice would be more than 4000
+      expect(world.presented).toEqual([]);
+    } finally {
+      fs.chmodSync(world.store.baseDirectory, 0o700);
+    }
+  }, 30_000);
+
+  it('a lock left by a killed process: run-tool gives up after 5 s by default', async () => {
+    world.signIn();
+    const lock = new MachineCredentialLock(world.store.baseDirectory);
+    await lock.acquire();
+    const started = Date.now();
+    expect((await world.json('run-tool', 'x', '--no-start')).exitCode).toBe(6);
+    expect(Date.now() - started).toBeLessThan(9000);
+    lock.release();
+  }, 30_000);
+
   it('a token in its last minute is still used', async () => {
     world.signIn(30_000);
     world.cloud.accepts = STALE;
@@ -119,7 +162,7 @@ describe('a store that cannot be written', () => {
 });
 
 describe('the library', () => {
-  const signals = () => process.listenerCount('SIGINT') + process.listenerCount('SIGTERM');
+  const signals = () => ['SIGINT', 'SIGTERM', 'SIGHUP'].reduce((sum, name) => sum + process.listenerCount(name), 0);
   const route = (during: () => void): typeof fetch => ((input: string, init?: RequestInit) => {
     const url = String(input);
     if (url.includes('/oauth/')) during();

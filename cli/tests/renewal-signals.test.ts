@@ -21,7 +21,7 @@ const saved = () => {
 
 describe.skipIf(process.platform === 'win32')('a signal while a sent renewal is unfinished', () => {
   it.each([
-    [['status'], 'SIGINT'], [['status'], 'SIGTERM'], [['wait-for-ready'], 'SIGINT'], [['run-tool', 'x'], 'SIGINT'], [['run-tool', 'x'], 'SIGTERM'],
+    [['status'], 'SIGINT'], [['status'], 'SIGTERM'], [['status'], 'SIGHUP'], [['wait-for-ready'], 'SIGINT'], [['run-tool', 'x'], 'SIGINT'], [['run-tool', 'x'], 'SIGTERM'],
     [['run-system-tool', 'x'], 'SIGINT'], [['rql', 'actors'], 'SIGINT'], [['tools'], 'SIGINT'], [['exec', '1'], 'SIGINT'],
     [['setup-skills', 'claude-code'], 'SIGINT'],
   ] as [string[], NodeJS.Signals][])('%j: %s waits until it is saved, then ends the command', async (args, signal) => {
@@ -118,6 +118,16 @@ describe.skipIf(NO_PTY)(`in a terminal, where the spinner handles signals too${N
     expect(result.output).toContain('Saving the renewed ai-game.dev sign-in');
     saved();
     if (args[0] !== 'status') expect(cursorOf(result.output)).toEqual({ hidden: true, visibleAtEnd: true });
+  }, 30_000);
+
+  it.each([[['wait-for-ready']], [['run-tool', 'x']], [['status']]])('%j: the terminal is closed', async (args) => {
+    world.signIn();
+    world.renewDelayMs = 1500; // the spinner draws into the closed terminal meanwhile
+    const run = inTerminal(args);
+    await world.renewalSent();
+    run.press('H');
+    expect((await run.done).code).toBe(129);
+    saved();
   }, 30_000);
 
   it('a second Ctrl+C ends it at once', async () => {

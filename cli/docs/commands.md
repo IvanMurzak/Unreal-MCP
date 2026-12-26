@@ -88,14 +88,16 @@ Every command sends a server only its own token: the readiness check, the tool c
 
 | Token | Sent to |
 |---|---|
-| `--token`, or `UNREAL_MCP_TOKEN` in the environment of the command | The server of the call, `--url` included. Exception: when the project uses a remote server in Custom mode, the environment token is that server's and does not go to the project's local editor (`exec`, a started editor) without `--url` |
-| `UNREAL_MCP_TOKEN` in the project's `.env` | The server `.env` names: the cloud with `UNREAL_MCP_CONNECTION_MODE=Cloud`, else `UNREAL_MCP_HOST`; without either, the server the project is set to use |
+| `--token`, or `UNREAL_MCP_TOKEN` in the environment of the command | The server of the call, `--url` included. Exception: when the project uses a remote server in Custom mode, the environment token is that server's and does not go to the project's local editor (`exec`, a started editor) without `--url`. `open --token` is for the server the new editor connects to: a local headless editor it replaces gets it only when that server is local too |
+| `UNREAL_MCP_TOKEN` in the project's `.env` | The server `.env` names: the cloud with `UNREAL_MCP_CONNECTION_MODE=Cloud`, else `UNREAL_MCP_HOST`; without either, the server the project is set to use. An `UNREAL_MCP_HOST` in the environment that names another server does not get it: set `UNREAL_MCP_TOKEN` there too |
 | The token saved in the AI Game Developer window | The server it is saved for: the cloud, or the Custom host |
 | The ai-game.dev sign-in of this machine (`login`) | Only the server that issued it, for a project in Cloud mode without `--url` |
 
 A token of the project (`.env`, the window) goes with `--url` only when scheme, host and port are those of its server, or both are on this machine. When a server refuses a call and a token was left out, the error names it and the server it is for; pass that server's own token with `--url <url> --token <token>`.
 
-A sign-in that the server refuses (401) is renewed once and the server asked again. `wait-for-ready` sends no renewal after `--timeout`, but finishes one that was sent. A token you set is never renewed. Ctrl+C or SIGTERM after a renewal was sent waits until the new sign-in is saved, then ends the command; press Ctrl+C again to end it at once.
+`setup-mcp --transport stdio` starts the project's local server, so it writes only a local token or `--token`, and warns about one it left out.
+
+A sign-in that the server refuses (401) is renewed once and the server asked again. A tool call waits for the lock of the sign-in file at most 5 seconds (less with a shorter `--timeout`). `wait-for-ready` sends no renewal after `--timeout`, but finishes one that was sent. A token you set is never renewed. Ctrl+C, SIGTERM or closing the terminal after a renewal was sent waits until the new sign-in is saved, then ends the command; press Ctrl+C again to end it at once.
 
 ## Engine resolution
 

@@ -101,7 +101,7 @@ export async function setupMcp(opts: SetupMcpOptions): Promise<SetupMcpResult> {
 
     // A stdio entry starts the project's own local server: it never gets the ai-game.dev sign-in or a remote server's token.
     const conn = transport === 'stdio'
-      ? await resolveLocalConnection(projectDir, opts.token)
+      ? await resolveLocalConnection(projectDir, opts.token, { envTokenInCloudMode: false })
       : await resolveConnection({ projectDir, url: opts.url, token: opts.token, machineAuth: opts.machineAuth });
 
     // Build the agent's server-entry props for the chosen transport.
@@ -154,6 +154,9 @@ export async function setupMcp(opts: SetupMcpOptions): Promise<SetupMcpResult> {
       // The port the sidecar binds: a marker portOverride, else the derived one (the editor's Configure does the same).
       const { port } = resolveLocalBindPort({ projectDir, markerPortOverride: readProjectMarker(projectDir)?.portOverride });
       const auth = conn.token ? 'required' : 'none';
+      if (!conn.token && conn.withheld) {
+        warnings.push(`The token in ${conn.withheld.from} is for ${conn.withheld.server}, so it was not written: this config starts the local server without a token. To require one, pass --token <token>.`);
+      }
       props = agent.getStdioProps(serverPath, port, auth, conn.token ?? '');
       // A stdio entry never carries a static http header: drop one a previous Cloud http run wrote,
       // or a live project key would linger in the file.

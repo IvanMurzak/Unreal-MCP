@@ -93,7 +93,8 @@ function storedTokens(fileEnv: Record<string, string>, config: PluginConnectionC
   const customHost = nonEmpty(config?.host);
   const envToken = nonEmpty(fileEnv['UNREAL_MCP_TOKEN']);
   if (envToken) {
-    // As the plugin does: the mode settles first, then says which server the token is for.
+    // The mode settles first, then says which server the token is for. Unlike in the plugin, a host without a mode means
+    // that host, and a project without any configuration means the local server: the CLI resolves its URL the same way.
     const mode = nonEmpty(fileEnv['UNREAL_MCP_CONNECTION_MODE'])?.toLowerCase();
     const host = nonEmpty(fileEnv['UNREAL_MCP_HOST']);
     const cloud = mode === undefined ? host === undefined && config !== undefined && isCloudMode(config) : mode === 'cloud';
@@ -177,7 +178,7 @@ export async function resolveConnection(
     // The sign-in is consulted ONLY in Cloud mode — a Custom-mode host authenticates with its own
     // `token`/`authOption` gate and never a cloud credential — and only for the server that issued it.
     if (conn.token !== undefined || !signIn.isFor(conn.url)) return { ...conn, cloud: true };
-    const token = await signIn.read();
+    const token = await signIn.read(conn.url);
     return { ...conn, token, cloud: true, signIn: true, withheld: token === undefined ? conn.withheld : undefined };
   }
 
@@ -201,11 +202,13 @@ export interface LocalConnection extends Pick<ResolvedConnection, 'url' | 'token
  * The project's LOCAL server, on the port its sidecar binds, whatever server the project is set to use. A loopback URL
  * from the usual chain (env, `.env`, plugin config) keeps its host. Its token is `token`, else the process env's, else a
  * stored one for this machine: never the ai-game.dev sign-in, nor a token of a remote server. The process env's token
- * is a remote server's when the project uses one in Custom mode.
+ * is a remote server's when the project uses one in Custom mode. In Cloud mode it may be for either: `envTokenInCloudMode`
+ * false leaves it out there too.
  */
 export async function resolveLocalConnection(
   projectDir: string,
   token?: string,
+  { envTokenInCloudMode = true }: { envTokenInCloudMode?: boolean } = {},
 ): Promise<LocalConnection> {
   // The sign-in is never for this server: keep Cloud mode off the machine store (no token refresh).
   const configured = await resolveConnection({ projectDir, token, machineAuth: { readToken: async () => undefined } });
@@ -215,11 +218,31 @@ export async function resolveLocalConnection(
   const url = projectLocalUrl(projectDir);
   if (token !== undefined) return { url, token };
   const envToken = nonEmpty(process.env['UNREAL_MCP_TOKEN']);
-  if (envToken !== undefined && configured.cloud) return { url, token: envToken };
+  if (envToken !== undefined && configured.cloud && envTokenInCloudMode) return { url, token: envToken };
   const local = { url, ...tokenFor(url, storedTokens(readEnvFile(path.join(projectDir, '.env')), readPluginConfig(projectDir))) };
   if (envToken === undefined) return local;
   if (local.token === undefined) local.withheld = { from: 'the environment variable UNREAL_MCP_TOKEN', server: configured.url };
   return { ...local, envTokenIsRemote: true };
+}
+
+/**
+ * Whether an editor opened with a window connects to a server on this machine, by the plugin's own order: the flags
+ * (a host alone means Custom mode), the process env, `.env`, the plugin config.
+ */
+export function opensOnLocalServer(
+  projectDir: string,
+  flags: { host?: string; connectionMode?: string } = {},
+  env: NodeJS.ProcessEnv = process.env,
+): boolean {
+  const dir = path.resolve(projectDir);
+  const fileEnv = readEnvFile(path.join(dir, '.env'));
+  const config = readPluginConfig(dir);
+  const flagHost = nonEmpty(flags.host);
+  const mode = nonEmpty(flags.connectionMode)
+    ?? (flagHost ? 'Custom' : nonEmpty(env['UNREAL_MCP_CONNECTION_MODE']) ?? nonEmpty(fileEnv['UNREAL_MCP_CONNECTION_MODE']) ?? config?.connectionMode);
+  if (mode?.toLowerCase() === 'cloud') return false;
+  const host = flagHost ?? nonEmpty(env['UNREAL_MCP_HOST']) ?? nonEmpty(fileEnv['UNREAL_MCP_HOST']) ?? config?.host;
+  return host === undefined || isAbsoluteLoopbackHost(host);
 }
 
 /**

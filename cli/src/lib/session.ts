@@ -31,6 +31,7 @@ import { listProcesses, selectOpenEditors, type RunningProcess } from './close.j
 import { buildOpenEnv, maybeBuildBeforeOpen } from './open.js';
 import { runSystemTool } from './run-tool.js';
 import { resolveConnection, resolveCustomHostUrl, resolveLocalConnection, stripTrailingSlash, type LocalConnection } from '../utils/config.js';
+import { tokenProblem } from '../utils/probe.js';
 import { asError } from '../utils/error.js';
 import { isAbsoluteLoopbackHost, tryGetExplicitPort } from '../utils/port.js';
 import { readUProject, type UProjectInfo } from '../utils/project.js';
@@ -86,9 +87,16 @@ export async function resolveSessionConnection(
       );
     }
     const resolved = await resolveConnection({ projectDir, url: bound, token: overrides.token });
-    return { url: resolved.url, token: resolved.token, withheld: resolved.withheld, connectionMode: SESSION_CONNECTION_MODE };
+    return checked({ url: resolved.url, token: resolved.token, withheld: resolved.withheld, connectionMode: SESSION_CONNECTION_MODE });
   }
-  return { ...(await resolveLocalConnection(projectDir, overrides.token)), connectionMode: SESSION_CONNECTION_MODE };
+  return checked({ ...(await resolveLocalConnection(projectDir, overrides.token)), connectionMode: SESSION_CONNECTION_MODE });
+}
+
+/** Before an editor is started or asked: no call can carry such a token. */
+function checked(connection: SessionConnection): SessionConnection {
+  const problem = tokenProblem(connection.token);
+  if (problem) throw new Error(problem);
+  return connection;
 }
 
 /**
