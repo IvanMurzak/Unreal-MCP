@@ -15,6 +15,10 @@ on:
         description: Explicitly initialize the download index on the first publication only
         default: false
         type: boolean
+      expected_sha:
+        description: "Train: refuse to run if main advanced from this commit"
+        default: ''
+        type: string
 
 # Serialize ALL component publication and index read/modify/write, including different tags.
 concurrency:
@@ -40,6 +44,7 @@ jobs:
         id: validate
         env:
           PLUGIN: ${{ inputs.plugin }}
+          EXPECTED_SHA: ${{ inputs.expected_sha }}
         run: |
           python3 - <<'PY'
           import json, os, sys
@@ -51,6 +56,8 @@ jobs:
               raise SystemExit('Unknown extension')
           if os.environ['GITHUB_REF'] != 'refs/heads/main':
               raise SystemExit('Release workflow must run on main')
+          if os.environ['EXPECTED_SHA'] not in ('', os.environ['GITHUB_SHA']):
+              raise SystemExit('Source advanced beyond the planned component release commit')
           for plugin in plugins:
               release.validate(plugin)
           with open(os.environ['GITHUB_OUTPUT'], 'a') as out:
