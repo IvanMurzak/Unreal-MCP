@@ -68,7 +68,8 @@ specs under `Source/.../Tests/` (only the top-level E2E directory is excluded fr
 must exist, all tests must complete successfully, and every expected suite must be present. Add
 inventory entries for new extensions. A missing report, crash, missing suite or incomplete execution
 fails. The runner records editor PID/launch count and stops its own editor/server process trees in
-`finally`, including failures. Per-profile logs, Automation reports and `suite-result.json` remain for
+`finally`, including failures; one that has not ended 180 s after its kill is a `WARNING` in the log, not a
+failure. Per-profile logs, Automation reports and `suite-result.json` remain for
 review. When the editor phase fails, the job log itself gets the editor's state (exit code, or still
 running) and the last 100 lines of `editor.log`: chain runs upload no report. Headless NullRHI coverage does not replace rendering checks. One shared process cannot prove
 runtime startup in the absence of every other plugin; isolated compilation proves build independence.

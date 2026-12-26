@@ -261,8 +261,10 @@ void FUnrealMcpPythonToolsSpec::Define()
 		// Without 'timeout' the default is 30 s (only the cap of a short call lowers it, silently).
 		const FUnrealMcpToolResult Default = Run(TEXT("1"));
 		TestTrue(TEXT("default budget 30000 ms"), Default.bSuccess && Default.Structured.IsValid() && Default.Structured->GetNumberField(TEXT("timeoutMs")) == 30000.0);
-		const FUnrealMcpToolResult Fraction = Run(TEXT("1"), {}, 0, MakeShared<FJsonValueNumber>(0.07));
-		TestTrue(TEXT("0.07 s is 70 ms"), Fraction.Structured.IsValid() && Fraction.Structured->GetNumberField(TEXT("timeoutMs")) == 70.0);
+		// An endless loop: a snippet that has to finish within 70 ms fails on a busy machine.
+		const FUnrealMcpToolResult Fraction = Run(TEXT("while True:\n    pass"), {}, 0, MakeShared<FJsonValueNumber>(0.07));
+		TestTrue(*FString::Printf(TEXT("0.07 s is 70 ms (%s)"), *Fraction.Message), !Fraction.bSuccess && Fraction.Message.StartsWith(TEXT("Timeout:"))
+			&& Fraction.Message.Contains(TEXT("time budget of 70 ms")));
 
 		for (const TSharedPtr<FJsonValue>& Bad : TArray<TSharedPtr<FJsonValue>>{ MakeShared<FJsonValueNumber>(0), MakeShared<FJsonValueNumber>(-1),
 			MakeShared<FJsonValueString>(TEXT("soon")), MakeShared<FJsonValueBoolean>(true) })
