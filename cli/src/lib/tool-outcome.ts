@@ -21,6 +21,8 @@ export type { FailureKind };
  * body (a proxy's HTML page) is not a message.
  */
 export function toolErrorText(failure: RunToolFailure): string {
+  // The message of a refused sign-in has the server's text and what to do.
+  if (failure.httpStatus === 401) return failure.message;
   return (typeof failure.data === 'string' ? undefined : serverErrorText(failure.data)) ?? failure.message;
 }
 

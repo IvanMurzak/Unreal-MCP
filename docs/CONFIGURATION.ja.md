@@ -51,7 +51,7 @@
 | `UNREAL_MCP_CONNECTION_MODE` | `Cloud` または `Custom`。**既定は `Cloud`。** |
 | `UNREAL_MCP_HOST` | サーバーの URL（Custom モード）。例: `http://localhost:<port>` |
 | `UNREAL_MCP_CLOUD_URL` | クラウドバックエンドの URL（既定は ai-game.dev） |
-| `UNREAL_MCP_TOKEN` | 認証トークン（サイドカーの IPC トークン / サーバートークン）。**シークレット。絶対にコミットしないこと。** |
+| `UNREAL_MCP_TOKEN` | 認証トークン（サイドカーの IPC トークン / サーバートークン）。**シークレット。絶対にコミットしないこと。** `.env` のトークンを `unreal-mcp-cli` が送るのは、`.env` またはプラグインの設定が指すサーバーだけです（[どのトークンがどのサーバーに送られるか](../cli/docs/commands.md#which-token-goes-to-which-server)）。 |
 | `UNREAL_MCP_AUTH_OPTION` | `none`、`token` または `oauth`（ローカルサーバーの認証） |
 | `UNREAL_MCP_KEEP_CONNECTED` | 接続状態を保存/復元 |
 | `UNREAL_MCP_TOOLS` | 有効なツールの上書き指定（ホワイトリスト。空 = フィルターなし） |

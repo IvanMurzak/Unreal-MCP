@@ -57,7 +57,7 @@ Shared with `unity-mcp-cli` and `godot-cli` (`unreal-mcp-cli commands` prints th
 |---|---|---|---|
 | `ready` | The editor answered: tools can be called | `true` | — |
 | `no-editor` | The server is fine, no Unreal Editor is connected to it: open the project, or check the AI Game Developer window | `true` | `NO_EDITOR_CONNECTED` |
-| `sign-in-refused` | HTTP 401 / 403: sign in with `login`, or check the token | `true` | `NOT_AUTHENTICATED` |
+| `sign-in-refused` | HTTP 401 / 403: sign in with `login`, or check the token (`message` names a [token that was left out](#which-token-goes-to-which-server)) | `true` | `NOT_AUTHENTICATED` |
 | `server-error` | Any other answer that is no ping result: a busy server, a proxy, a URL that is not the MCP server (also when it answers 200) | `true` | `SERVER_ERROR` |
 | `unreachable` | No answer: connection refused, timed out, unknown host | `false` | `UNREACHABLE` |
 
@@ -80,7 +80,22 @@ The older top-level fields of `status` keep their meaning: `data.reachable` is t
 
 When `exec` / `run-tool` / `tools` must start an editor and the project's C++ does not compile, nothing is started: they exit 6 (`COMPILATION_FAILED`) with the `file(line,col)` errors and the build log path. An editor that started but never became ready names its log (`Saved/Logs/<Project>.log`).
 
-**Cloud mode and the local server.** A Cloud-mode project on a machine that has signed in to ai-game.dev stays in Cloud mode: `exec` / `run-tool` call the editor connected to the cloud and never start a local one; a sign-in that cannot be used (expired, revoked, unreadable) fails with `NOT_AUTHENTICATED` (exit 6). Only a machine that never signed in falls back to the project's local server (an editor started by the CLI serves it; the project config is not changed). An explicit `--url` / `--token` is used as is. `exec --raw` is unchanged. `--nullrhi` (on `open --headless`, `exec`, `run-tool`, `run-system-tool`, `tools`) starts a headless editor with `-nullrhi`, which renders nothing: the screenshot tools return an error instead of an image. Without it a headless editor renders offscreen (`-RenderOffscreen`), screenshots included.
+**Cloud mode and the local server.** A Cloud-mode project on a machine that has signed in to ai-game.dev stays in Cloud mode: `exec` / `run-tool` call the editor connected to the cloud and never start a local one; a sign-in that cannot be used (expired, revoked, unreadable) fails with `NOT_AUTHENTICATED` (exit 6). Only a machine that never signed in falls back to the project's local server (an editor started by the CLI serves it; the project config is not changed). An explicit `--url` / `--token` is used as is ([which token goes to which server](#which-token-goes-to-which-server)). `exec --raw` is unchanged. `--nullrhi` (on `open --headless`, `exec`, `run-tool`, `run-system-tool`, `tools`) starts a headless editor with `-nullrhi`, which renders nothing: the screenshot tools return an error instead of an image. Without it a headless editor renders offscreen (`-RenderOffscreen`), screenshots included.
+
+### Which token goes to which server
+
+Every command sends a server only its own token: the readiness check, the tool call, and the request that asks an editor to quit.
+
+| Token | Sent to |
+|---|---|
+| `--token`, or `UNREAL_MCP_TOKEN` in the environment of the command | The server of the call, `--url` included. Exception: when the project uses a remote server in Custom mode, the environment token is that server's and does not go to the project's local editor (`exec`, a started editor) without `--url` |
+| `UNREAL_MCP_TOKEN` in the project's `.env` | The server `.env` names: the cloud with `UNREAL_MCP_CONNECTION_MODE=Cloud`, else `UNREAL_MCP_HOST`; without either, the server the project is set to use |
+| The token saved in the AI Game Developer window | The server it is saved for: the cloud, or the Custom host |
+| The ai-game.dev sign-in of this machine (`login`) | Only the server that issued it, for a project in Cloud mode without `--url` |
+
+A token of the project (`.env`, the window) goes with `--url` only when scheme, host and port are those of its server, or both are on this machine. When a server refuses a call and a token was left out, the error names it and the server it is for; pass that server's own token with `--url <url> --token <token>`.
+
+A sign-in that the server refuses (401) is renewed once and the server asked again. `wait-for-ready` sends no renewal after `--timeout`, but finishes one that was sent. A token you set is never renewed. Ctrl+C or SIGTERM after a renewal was sent waits until the new sign-in is saved, then ends the command; press Ctrl+C again to end it at once.
 
 ## Engine resolution
 

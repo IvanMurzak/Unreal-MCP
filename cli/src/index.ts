@@ -3,6 +3,7 @@ import { PACKAGE_VERSION } from './version.js';
 import { configureStyledHelp, reserveStdout, setVerbose } from './utils/ui.js';
 import { classifyCliError, writeFailureEnvelope } from '@baizor/gamedev-cli-core';
 import { isMachineFormat } from './utils/output.js';
+import { renewalSignals } from './utils/signal-hold.js';
 import { bootstrapLocalCommand } from './commands/bootstrap-local.js';
 import { closeCommand } from './commands/close.js';
 import { commandsCommand } from './commands/commands.js';
@@ -27,6 +28,9 @@ import { testCommand } from './commands/test.js';
 import { toolsCommand } from './commands/tools.js';
 import { updateCommand } from './commands/update.js';
 import { waitForReadyCommand } from './commands/wait-for-ready.js';
+
+// Ctrl+C during a renewal of the ai-game.dev sign-in waits until the new one is saved.
+renewalSignals.enable();
 
 const program = new Command();
 

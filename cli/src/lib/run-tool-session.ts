@@ -9,12 +9,12 @@ import {
   type EditorSessionErrorReason,
   type EnsureSource,
 } from '@baizor/gamedev-cli-core';
-import { liveOwnedEditorPid, openProjectSession, sessionFailureMessage, UNREAL_SESSION_CLOSE_TIMEOUT_MS, type UnrealSessionOptions } from './session.js';
+import { liveOwnedEditorPid, openProjectSession, sessionCallAuth, sessionFailureMessage, UNREAL_SESSION_CLOSE_TIMEOUT_MS, type UnrealSessionOptions } from './session.js';
 import { classifyToolFailure } from './tool-outcome.js';
 import { PreLaunchBuildError } from './open.js';
 import { FAILURE } from '../utils/output.js';
 import { isAbsoluteLoopbackHost } from '../utils/port.js';
-import { isAuthFailure, LOCAL_FALLBACK_NOTE, mustStayInCloud, SIGNED_IN_BUT_UNUSABLE_MESSAGE, usesProjectCloudMode, type CredentialState } from './cloud-auth.js';
+import { isAuthFailure, LOCAL_FALLBACK_NOTE, mustStayInCloud, signInRefusedMessage, usesProjectCloudMode, type CredentialState } from './cloud-auth.js';
 import { asError } from '../utils/error.js';
 import type { RunToolFailure, RunToolOptions, RunToolResult } from './types.js';
 
@@ -93,7 +93,7 @@ export async function runToolWithSession(options: RunToolSessionOptions): Promis
       // Only a machine that NEVER signed in falls back to the project's local server: an existing sign-in is the
       // user's choice of the cloud, even when it cannot be used now (cloud-auth.ts).
       if (mustStayInCloud(call, credentialState)) {
-        return isAuthFailure(first) ? { result: first, signInRequired: SIGNED_IN_BUT_UNUSABLE_MESSAGE } : { result: first };
+        return isAuthFailure(first) ? { result: first, signInRequired: await signInRefusedMessage(call.projectDir!, first) } : { result: first };
       }
       if (!isUnreachableFailure(first) && !isAuthFailure(first)) return { result: first };
       onStatus?.(LOCAL_FALLBACK_NOTE);
@@ -143,7 +143,7 @@ export async function runToolWithSession(options: RunToolSessionOptions): Promis
   }
 
   onStatus?.('Running...');
-  const result = await invoke({ ...call, url: ready.ready, ...(connection.token ? { token: connection.token } : {}) });
+  const result = await invoke({ ...call, url: ready.ready, ...sessionCallAuth(connection) });
   if (!once || ready.source !== 'started') return { result, source: ready.source };
 
   onStatus?.('Closing the editor this call started...');

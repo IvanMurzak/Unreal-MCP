@@ -1,12 +1,15 @@
 // `run-tool` / `run-system-tool` — POST a tool invocation to a project's
 // local MCP server over HTTP. URL/token resolution: explicit override ->
 // process env -> project `.env` -> deterministic localhost port.
+// A refused (401) ai-game.dev sign-in is renewed once and the call repeated: a refused call did not run.
 // Library-safe: errors are returned, never thrown.
 
-import { resolveConnection } from '../utils/config.js';
+import { CloudSignIn } from '../utils/cloud-sign-in.js';
+import { resolveConnection, type ResolvedConnection } from '../utils/config.js';
 import { asError } from '../utils/error.js';
 import { networkFailureReason } from '@baizor/gamedev-cli-core';
 import { fetchWithTimeout } from '../utils/http.js';
+import { askWithRenewal, signInAdvice } from '../utils/probe.js';
 import type {
   RunToolFailure,
   RunToolFailureReason,
@@ -28,17 +31,10 @@ async function invokeTool(routePrefix: string, opts: RunToolOptions): Promise<Ru
   const invalid = validateOptions(opts);
   if (invalid) return invalid;
 
-  let url: string;
-  let token: string | undefined;
+  const signIn = new CloudSignIn(opts.machineAuth);
+  let conn: ResolvedConnection;
   try {
-    const resolved = await resolveConnection({
-      projectDir: opts.projectDir,
-      url: opts.url,
-      token: opts.token,
-      machineAuth: opts.machineAuth,
-    });
-    url = resolved.url;
-    token = resolved.token;
+    conn = await resolveConnection({ projectDir: opts.projectDir, url: opts.url, token: opts.token }, signIn);
   } catch (err) {
     return makeFailure({
       endpoint: '',
@@ -53,7 +49,14 @@ async function invokeTool(routePrefix: string, opts: RunToolOptions): Promise<Ru
     return makeFailure({ endpoint: '', reason: 'invalid-input', message: body.error.message, error: body.error });
   }
 
-  const endpoint = `${url}${routePrefix}/${encodeURIComponent(opts.toolName)}`;
+  const endpoint = `${conn.url}${routePrefix}/${encodeURIComponent(opts.toolName)}`;
+  const result = await askWithRenewal(conn, signIn, (token) => post(endpoint, token, body.json, opts), (r) => r.httpStatus === 401);
+  if (result.kind === 'success' || result.httpStatus !== 401) return result;
+  const text = result.message.replace(/[.\s]+$/, '');
+  return { ...result, message: `${text}. ${signInAdvice({ ...conn, withheld: conn.withheld ?? opts.withheld })}` };
+}
+
+async function post(endpoint: string, token: string | undefined, json: string, opts: RunToolOptions): Promise<RunToolResult> {
   const fetchImpl = opts.fetchImpl ?? globalThis.fetch;
   const timeoutMs = typeof opts.timeoutMs === 'number' && opts.timeoutMs > 0 ? opts.timeoutMs : DEFAULT_TIMEOUT_MS;
 
@@ -73,7 +76,7 @@ async function invokeTool(routePrefix: string, opts: RunToolOptions): Promise<Ru
     const { response, text } = await fetchWithTimeout(
       fetchImpl,
       endpoint,
-      { method: 'POST', headers, body: body.json },
+      { method: 'POST', headers, body: json },
       { timeoutMs, externalSignal: opts.signal, onTimeout: () => { timedOut = true; } },
       async (r) => ({ response: r, text: await r.text() }),
     );

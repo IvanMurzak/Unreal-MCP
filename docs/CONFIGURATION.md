@@ -53,7 +53,7 @@ The plugin reads configuration with the precedence **process env → `<Project>/
 | `UNREAL_MCP_CONNECTION_MODE` | `Cloud` or `Custom`. **Defaults to `Cloud`.** |
 | `UNREAL_MCP_HOST` | Server URL (Custom mode), e.g. `http://localhost:<port>` |
 | `UNREAL_MCP_CLOUD_URL` | Cloud backend URL (defaults to ai-game.dev) |
-| `UNREAL_MCP_TOKEN` | Auth token (sidecar IPC token / server token). **Secret — never commit.** |
+| `UNREAL_MCP_TOKEN` | Auth token (sidecar IPC token / server token). **Secret — never commit.** From `.env`, `unreal-mcp-cli` sends it only to the server `.env` or the plugin settings name ([which token goes to which server](../cli/docs/commands.md#which-token-goes-to-which-server)). |
 | `UNREAL_MCP_AUTH_OPTION` | `none`, `token` or `oauth` (local server auth) |
 | `UNREAL_MCP_KEEP_CONNECTED` | Persist/restore the connected state |
 | `UNREAL_MCP_TOOLS` | Enabled-tools override (whitelist; empty = no filter) |

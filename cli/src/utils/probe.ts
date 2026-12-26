@@ -18,7 +18,8 @@
 import { asError } from './error.js';
 import { classifyHttpFailure, networkFailureReason, serverErrorText, type NetworkFailureReason } from '@baizor/gamedev-cli-core';
 import * as path from 'path';
-import { DEFAULT_CLOUD_AS_ROOT, type ResolvedConnection } from './config.js';
+import { DEFAULT_CLOUD_AS_ROOT, type CloudSignIn } from './cloud-sign-in.js';
+import type { ResolvedConnection } from './config.js';
 import { fetchWithTimeout } from './http.js';
 import { isAbsoluteLoopbackHost } from './port.js';
 import type { McpServerErrorCode, McpServerState, McpServerStatus } from '../lib/types.js';
@@ -53,11 +54,13 @@ export type ProbeResult = ProbeSuccess | ProbeFailure;
 
 export interface ProbeOptions {
   token?: string;
-  /** For the whole probe, both routes together. Default 5000 ms. */
+  /** For the whole probe, both routes together. Default {@link DEFAULT_PROBE_TIMEOUT_MS}. */
   timeoutMs?: number;
   /** Injectable fetch (defaults to global `fetch`). */
   fetchImpl?: typeof fetch;
 }
+
+export const DEFAULT_PROBE_TIMEOUT_MS = 5000;
 
 const TIMED_OUT = 'timed out';
 
@@ -91,7 +94,7 @@ export function tokenProblem(token: string | undefined): string | undefined {
  * `sign-in-refused` the legacy route cannot do better. A server that cannot be reached, or stalls, is not asked twice.
  */
 export async function probePing(baseUrl: string, opts: ProbeOptions = {}): Promise<ProbeResult> {
-  const timeoutMs = typeof opts.timeoutMs === 'number' && opts.timeoutMs > 0 ? opts.timeoutMs : 5000;
+  const timeoutMs = typeof opts.timeoutMs === 'number' && opts.timeoutMs > 0 ? opts.timeoutMs : DEFAULT_PROBE_TIMEOUT_MS;
   const deadline = Date.now() + timeoutMs;
   const primary = await probeEndpoint(baseUrl, PING_ENDPOINT, opts, timeoutMs);
   if (primary.ok || primary.state !== 'server-error' || probeTimedOut(primary)) return primary;
@@ -102,6 +105,30 @@ export async function probePing(baseUrl: string, opts: ProbeOptions = {}): Promi
   // Surface the SYSTEM route's failure when neither answered: it is the route
   // this CLI expects, so its status is the actionable one.
   return fallback.ok ? fallback : primary;
+}
+
+/**
+ * {@link ask} the server, and once more with a renewed sign-in when it refuses (401) the machine's ai-game.dev one. The
+ * new token stays in `conn`. A token the user set is never renewed.
+ */
+export async function askWithRenewal<T>(
+  conn: ResolvedConnection,
+  signIn: CloudSignIn,
+  ask: (token: string | undefined, renewed: boolean) => Promise<T>,
+  refused: (answer: T) => boolean,
+): Promise<T> {
+  const answer = await ask(conn.token, false);
+  if (!conn.signIn || !refused(answer)) return answer;
+  // No token: the store was busy when it was read.
+  const token = await (conn.token === undefined ? signIn.read() : signIn.renew());
+  if (token === undefined) return answer;
+  conn.token = token;
+  return ask(token, true);
+}
+
+/** Whether a probe was refused in a way that a renewed sign-in may help. */
+export function probeUnauthorized(probe: ProbeResult): boolean {
+  return probe.httpStatus === 401;
 }
 
 async function probeEndpoint(baseUrl: string, route: string, opts: ProbeOptions, timeoutMs: number): Promise<ProbeResult> {
@@ -179,7 +206,7 @@ const CODE_OF: Record<ProbeFailure['state'], McpServerErrorCode> = {
 };
 
 /** The connection that was asked: it decides how the user signs in or starts the server. */
-type AskedConnection = Pick<ResolvedConnection, 'url' | 'source' | 'cloud' | 'savedToken'> & { projectDir?: string };
+type AskedConnection = Pick<ResolvedConnection, 'url' | 'source' | 'cloud' | 'savedToken' | 'withheld'> & { projectDir?: string };
 
 /** The probe's result as the public `server` object, with what to do about a failure. */
 export function describeServer(result: ProbeResult, conn: AskedConnection): McpServerStatus {
@@ -229,13 +256,7 @@ function failureMessage(failure: ProbeFailure, conn: AskedConnection): string {
         + `Install the plugin with \`unreal-mcp-cli install-plugin${project}\`.`;
     case 'sign-in-refused':
       return `The MCP server at ${url} is running, but it refused the sign-in (${answer}). `
-        + (conn.cloud && conn.savedToken
-          ? 'Click Authorize in the editor\'s AI Game Developer window (Tools menu): this project uses the sign-in saved there, '
-            + 'which `unreal-mcp-cli login` does not replace.'
-          : conn.cloud
-            ? `Run \`${loginCommand(url)}\`, or click Authorize in the editor's AI Game Developer window. If you set a token yourself `
-              + '(--token, UNREAL_MCP_TOKEN or the project\'s .env), check it.'
-            : 'Pass a valid token of this server with --token or UNREAL_MCP_TOKEN (the `unreal-mcp-cli login` sign-in is used only for a project in Cloud mode, without --url).');
+        + signInAdvice(conn);
     case 'server-error':
       return `The server at ${url} answered with an error (${answer}). `
         + (httpStatus >= 500 || httpStatus === 408 || httpStatus === 429 || probeTimedOut(failure)
@@ -253,12 +274,31 @@ function failureMessage(failure: ProbeFailure, conn: AskedConnection): string {
   }
 }
 
+/** What to do when the server refused the token, or the lack of one. */
+export function signInAdvice({ url, cloud, savedToken, withheld }: Pick<AskedConnection, 'url' | 'cloud' | 'savedToken' | 'withheld'>): string {
+  const left = withheld ? `The token in ${withheld.from} is for ${withheld.server}, so it was not sent here. ` : '';
+  if (cloud) {
+    return left + (savedToken
+      ? 'Click Authorize in the editor\'s AI Game Developer window (Tools menu): this project uses the sign-in saved there, '
+        + 'which `unreal-mcp-cli login` does not replace.'
+      : `Run \`${loginCommand(url)}\`, or click Authorize in the editor's AI Game Developer window. If you set a token yourself `
+        + '(--token, UNREAL_MCP_TOKEN or the project\'s .env), check it.');
+  }
+  return `${left}Pass a valid token of this server: \`--url ${url} --token <token>\` `
+    + '(the `unreal-mcp-cli login` sign-in is used only for a project in Cloud mode, without --url).';
+}
+
 /** The project as an argument of a suggested command, when that command would not find it in the current folder. */
 function projectArgument(projectDir: string | undefined): string {
   return projectDir === undefined || path.resolve(projectDir) === process.cwd() ? '' : ` "${path.resolve(projectDir)}"`;
 }
 
+/** The address `login` signs in to, of a Cloud connection's URL. */
+export function cloudRoot(cloudUrl: string): string {
+  return cloudUrl.replace(/\/mcp$/i, '');
+}
+
 function loginCommand(cloudUrl: string): string {
-  const root = cloudUrl.replace(/\/mcp$/i, '');
+  const root = cloudRoot(cloudUrl);
   return `unreal-mcp-cli login${root === DEFAULT_CLOUD_AS_ROOT ? '' : ` --base-url ${root}`}`;
 }

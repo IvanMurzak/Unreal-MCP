@@ -51,7 +51,7 @@ Plugin configuration को इस प्राथमिकता से पढ�
 | `UNREAL_MCP_CONNECTION_MODE` | `Cloud` या `Custom`। **Default `Cloud` है।** |
 | `UNREAL_MCP_HOST` | Server URL (Custom mode), जैसे `http://localhost:<port>` |
 | `UNREAL_MCP_CLOUD_URL` | Cloud backend URL (default ai-game.dev) |
-| `UNREAL_MCP_TOKEN` | Auth token (sidecar IPC token / server token)। **Secret — कभी commit न करें।** |
+| `UNREAL_MCP_TOKEN` | Auth token (sidecar IPC token / server token)। **Secret — कभी commit न करें।** `.env` का token `unreal-mcp-cli` केवल उसी server को भेजता है जिसे `.env` या plugin settings बताती हैं ([कौन-सा token किस server को जाता है](../cli/docs/commands.md#which-token-goes-to-which-server))। |
 | `UNREAL_MCP_AUTH_OPTION` | `none`, `token` या `oauth` (local server auth) |
 | `UNREAL_MCP_KEEP_CONNECTED` | Connected state को save/restore करता है |
 | `UNREAL_MCP_TOOLS` | Enabled-tools override (whitelist; खाली = कोई filter नहीं) |

@@ -182,7 +182,7 @@ describe('provider refresh THROUGH EXPIRY against a fake AS (e2 DoD)', () => {
   }
 
   it('an EXPIRED stored token is refreshed via the fake AS; the rotation is persisted', async () => {
-    const dir = makeProject(CLOUD_CONFIG);
+    const dir = makeProject({ ...CLOUD_CONFIG, cloudUrl: 'https://fake-as.test' }); // the server that issued the sign-in
     const now = 1_000_000_000_000;
     const { auth, storeDir } = seedMachineStore({
       accessToken: 'expired-token',

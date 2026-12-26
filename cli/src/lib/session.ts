@@ -30,10 +30,9 @@ import { editorLogPath } from './editor-modal.js';
 import { listProcesses, selectOpenEditors, type RunningProcess } from './close.js';
 import { buildOpenEnv, maybeBuildBeforeOpen } from './open.js';
 import { runSystemTool } from './run-tool.js';
-import { resolveConnection, resolveCustomHostUrl, stripTrailingSlash } from '../utils/config.js';
+import { resolveConnection, resolveCustomHostUrl, resolveLocalConnection, stripTrailingSlash, type LocalConnection } from '../utils/config.js';
 import { asError } from '../utils/error.js';
-import { isAbsoluteLoopbackHost, resolveLocalBindPort, tryGetExplicitPort } from '../utils/port.js';
-import { readProjectMarker } from '../utils/project-marker.js';
+import { isAbsoluteLoopbackHost, tryGetExplicitPort } from '../utils/port.js';
 import { readUProject, type UProjectInfo } from '../utils/project.js';
 import type { RunToolOptions, RunToolResult } from './types.js';
 
@@ -54,8 +53,7 @@ export const UNREAL_SESSION_CLOSE_TIMEOUT_MS = 60_000;
 export const SESSION_CONNECTION_MODE = 'Custom';
 
 /** The project's LOCAL MCP server: the one a CLI-started editor serves and the only one readiness may probe. */
-export interface SessionConnection {
-  url: string;
+export interface SessionConnection extends Omit<LocalConnection, 'token'> {
   /** Bearer for that server (never a cloud token). */
   token?: string;
   /** The plugin connection mode a started editor gets. Default {@link SESSION_CONNECTION_MODE}. */
@@ -88,15 +86,9 @@ export async function resolveSessionConnection(
       );
     }
     const resolved = await resolveConnection({ projectDir, url: bound, token: overrides.token });
-    return { url: resolved.url, token: resolved.token, connectionMode: SESSION_CONNECTION_MODE };
+    return { url: resolved.url, token: resolved.token, withheld: resolved.withheld, connectionMode: SESSION_CONNECTION_MODE };
   }
-  // A session never uses a cloud token: keep Cloud-mode resolution off the machine store (no token refresh).
-  const resolved = await resolveConnection({ projectDir, token: overrides.token, machineAuth: { readToken: async () => undefined } });
-  if (isAbsoluteLoopbackHost(resolved.url)) {
-    return { url: resolveCustomHostUrl(resolved.url, projectDir), token: resolved.token, connectionMode: SESSION_CONNECTION_MODE };
-  }
-  const { port } = resolveLocalBindPort({ projectDir, markerPortOverride: readProjectMarker(projectDir)?.portOverride });
-  return { url: `http://localhost:${port}`, token: overrides.token, connectionMode: SESSION_CONNECTION_MODE };
+  return { ...(await resolveLocalConnection(projectDir, overrides.token)), connectionMode: SESSION_CONNECTION_MODE };
 }
 
 /**
@@ -112,7 +104,8 @@ export function sessionEditorEnv(connection: SessionConnection, explicitToken?: 
     transport: 'http',
     startServer: true,
     keepConnected: true,
-    ...(explicitToken ? { token: explicitToken } : {}),
+    // The plugin takes an empty variable for no override.
+    ...(explicitToken ? { token: explicitToken } : connection.envTokenIsRemote ? { token: '' } : {}),
   })!;
 }
 
@@ -151,6 +144,11 @@ export interface UnrealSessionOptions {
   invokeSystemTool?: (options: RunToolOptions) => Promise<RunToolResult>;
   /** Who listens on the Zen port (default: `netstat`/`tasklist`, `lsof`). */
   zenHolderImpl?: (port: number, pidHint: number | undefined) => ZenPortHolder | undefined;
+}
+
+/** The token of a call to a session's server: an empty one keeps `runTool` from adding the process env's. */
+export function sessionCallAuth(connection: SessionConnection): Pick<RunToolOptions, 'token' | 'withheld'> {
+  return { token: connection.token ?? '', ...(connection.withheld ? { withheld: connection.withheld } : {}) };
 }
 
 /** Whether a direct tool response reports success (`{ status: "success" | "error", ... }`). */
@@ -192,7 +190,7 @@ export function createUnrealSession(options: UnrealSessionOptions): EditorSessio
       const result = await invoke({
         toolName: EDITOR_QUIT_TOOL,
         url: lease.serverUrl ?? connection.url,
-        ...(connection.token ? { token: connection.token } : {}),
+        ...sessionCallAuth(connection),
         input: { nonce: lease.nonce },
         timeoutMs: 15_000,
       });

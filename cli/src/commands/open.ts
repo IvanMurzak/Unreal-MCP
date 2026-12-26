@@ -4,6 +4,7 @@ import { openProject } from '../lib/open.js';
 import { NULLRHI_OPTION_HELP, openEditorSession, prepareGuiOpen } from '../lib/session.js';
 import type { AuthOption, McpTransport } from '../lib/types.js';
 import { pidSuffix } from '../lib/progress.js';
+import { isAbsoluteLoopbackHost } from '../utils/port.js';
 import * as ui from '../utils/ui.js';
 import { parseWholeNumber } from '../utils/output.js';
 
@@ -101,7 +102,10 @@ export const openCommand = new Command('open')
  * False when the open must not go on (already open with a window, or the headless editor did not quit).
  */
 async function stopOwnHeadlessEditor(pathArg: string | undefined, opts: Record<string, unknown>): Promise<boolean> {
-  const prepared = await prepareGuiOpen({ projectDir: pathArg, token: opts.token as string | undefined });
+  // --token is for the server the new editor connects to: that is the headless editor's server only when it is a local one.
+  const host = opts.host as string | undefined;
+  const local = host === undefined ? (opts.connectionMode as string | undefined)?.toLowerCase() !== 'cloud' : isAbsoluteLoopbackHost(host);
+  const prepared = await prepareGuiOpen({ projectDir: pathArg, token: local ? (opts.token as string | undefined) : undefined });
   if (prepared.kind === 'failure') {
     ui.error(prepared.message);
     process.exitCode = 1;

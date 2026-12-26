@@ -57,7 +57,7 @@
 | `UNREAL_MCP_CONNECTION_MODE` | `Cloud` أو `Custom`. **الافتراضي `Cloud`.** |
 | `UNREAL_MCP_HOST` | رابط الخادم (وضع Custom)، مثل `http://localhost:<port>` |
 | `UNREAL_MCP_CLOUD_URL` | رابط الخلفية السحابية (الافتراضي ai-game.dev) |
-| `UNREAL_MCP_TOKEN` | رمز المصادقة (رمز IPC للعملية المرافقة / رمز الخادم). **سرّي — لا تُودِعه أبدًا في المستودع.** |
+| `UNREAL_MCP_TOKEN` | رمز المصادقة (رمز IPC للعملية المرافقة / رمز الخادم). **سرّي — لا تُودِعه أبدًا في المستودع.** الرمز الموجود في `.env` لا يرسله `unreal-mcp-cli` إلا إلى الخادم الذي يحدده `.env` أو إعدادات الإضافة ([أي رمز يُرسل إلى أي خادم](../cli/docs/commands.md#which-token-goes-to-which-server)). |
 | `UNREAL_MCP_AUTH_OPTION` | `none` أو `token` أو `oauth` (مصادقة الخادم المحلي) |
 | `UNREAL_MCP_KEEP_CONNECTED` | حفظ حالة الاتصال واستعادتها |
 | `UNREAL_MCP_TOOLS` | تجاوز قائمة الأدوات المفعّلة (قائمة بيضاء؛ الفارغة = بلا تصفية) |

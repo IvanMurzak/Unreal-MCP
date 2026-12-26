@@ -208,7 +208,7 @@ describe('probePing: what the answer means', () => {
     const saved = describeServer(refused, { url: 'https://ai-game.dev/mcp', source: 'plugin-config', cloud: true, savedToken: true }).message;
     expect(saved).toContain('Click Authorize');
     expect(saved).not.toContain('Run `');
-    expect(describeServer(refused, LOCAL).message).toContain('Pass a valid token of this server with --token');
+    expect(describeServer(refused, LOCAL).message).toContain('Pass a valid token of this server: `--url ');
   });
 
   it('a suggested command names a project that is not the current folder', () => {
