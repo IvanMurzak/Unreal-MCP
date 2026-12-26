@@ -16,7 +16,7 @@ on:
         default: false
         type: boolean
       expected_sha:
-        description: "Train: refuse to run if main advanced from this commit"
+        description: "Train: refuse to run if dispatched on another commit than this full SHA"
         default: ''
         type: string
 
@@ -57,7 +57,7 @@ jobs:
           if os.environ['GITHUB_REF'] != 'refs/heads/main':
               raise SystemExit('Release workflow must run on main')
           if os.environ['EXPECTED_SHA'] not in ('', os.environ['GITHUB_SHA']):
-              raise SystemExit('Source advanced beyond the planned component release commit')
+              raise SystemExit(f"Run started on {os.environ['GITHUB_SHA']}, not on the planned commit {os.environ['EXPECTED_SHA']}")
           for plugin in plugins:
               release.validate(plugin)
           with open(os.environ['GITHUB_OUTPUT'], 'a') as out:

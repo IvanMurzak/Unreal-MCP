@@ -106,8 +106,9 @@ explicitly authorized dispatch with `dry_run=false`. Missing engine checks are n
 release gates. Local runs and CI use the same exclusive machine-wide file lock, so interactive builds cannot
 collide with CI UBT/AutomationTool. The workflow serializes all component/index publication and holds the existing machine
 UE lock during each engine run. The package must match the current default-branch source. The optional
-`expected_sha` (sent by the release train) stops the run in `validate`, before any engine test, when main has
-moved past the planned commit; dispatch again from the new main.
+`expected_sha` (full commit SHA, for the release train) stops the run in `validate`, before any engine test, when
+the dispatch started on another commit than the planned one: main moved in between, so dispatch again from the
+new main. If main moves after the dispatch, only the publish step refuses the run.
 
 The first publication uses `bootstrap_index=true` to initialize from the checked-in seed index.
 Later publications download the live index, preserve all historical versions, publish/verify the
