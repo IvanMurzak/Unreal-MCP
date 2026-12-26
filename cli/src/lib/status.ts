@@ -8,7 +8,7 @@ import { PACKAGE_NAME, PACKAGE_VERSION } from '../version.js';
 import { readUProject } from '../utils/project.js';
 import { resolveConnection } from '../utils/config.js';
 import { CloudSignIn } from '../utils/cloud-sign-in.js';
-import { askWithRenewal, DEFAULT_PROBE_TIMEOUT_MS, describeServer, probePing, probeUnauthorized, tokenProblem } from '../utils/probe.js';
+import { askWithRenewal, DEFAULT_PROBE_TIMEOUT_MS, describeServer, probePing, tokenProblem } from '../utils/probe.js';
 import { asError } from '../utils/error.js';
 import { blockingDialogOfProject } from './editor-modal.js';
 import { listEditorDialogs } from './editor-dialogs.js';
@@ -86,12 +86,8 @@ export async function getStatus(opts: StatusOptions = {}): Promise<StatusReport>
         report.reachable = false;
         report.probeReason = badToken;
       } else if (!opts.noProbe) {
-        const probe = await askWithRenewal(
-          conn,
-          signIn,
-          (token) => probePing(conn.url, { token, timeoutMs: opts.probeTimeoutMs, fetchImpl: opts.fetchImpl }),
-          probeUnauthorized,
-        );
+        const probe = await askWithRenewal(conn, signIn, (token) =>
+          probePing(conn.url, { token, timeoutMs: opts.probeTimeoutMs, fetchImpl: opts.fetchImpl }));
         report.connection.hasToken = conn.token !== undefined;
         report.reachable = probe.ok;
         report.probeReason = probe.ok ? undefined : probe.reason;

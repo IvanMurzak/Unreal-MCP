@@ -5,7 +5,7 @@
 
 import { resolveConnection, type ResolvedConnection } from '../utils/config.js';
 import { CloudSignIn } from '../utils/cloud-sign-in.js';
-import { askWithRenewal, describeServer, probePing, probeTimedOut, probeUnauthorized, serverStateText, tokenProblem } from '../utils/probe.js';
+import { askWithRenewal, describeServer, probePing, probeTimedOut, serverStateText, tokenProblem } from '../utils/probe.js';
 import { asError } from '../utils/error.js';
 import { emitProgress } from './progress.js';
 import { listProcesses } from './close.js';
@@ -73,15 +73,10 @@ export async function waitForReady(opts: WaitForReadyOptions = {}): Promise<Wait
     let remainingMs = deadline - now();
     // Reading the sign-in renewed it for longer than the timeout.
     if (remainingMs <= 0) remainingMs = AFTER_RENEWAL_MS;
-    const probe = await askWithRenewal(
-      conn,
-      signIn,
-      (token, renewed) => {
-        if (renewed) remainingMs = Math.max(deadline - now(), AFTER_RENEWAL_MS);
-        return probePing(url, { token, timeoutMs: Math.min(probeTimeoutMs, remainingMs), fetchImpl: opts.fetchImpl });
-      },
-      probeUnauthorized,
-    );
+    const probe = await askWithRenewal(conn, signIn, (token, renewed) => {
+      if (renewed) remainingMs = Math.max(deadline - now(), AFTER_RENEWAL_MS);
+      return probePing(url, { token, timeoutMs: Math.min(probeTimeoutMs, remainingMs), fetchImpl: opts.fetchImpl });
+    });
     if (probe.ok) {
       const elapsedMs = now() - start;
       emitProgress(opts.onProgress, { phase: 'done', message: `Ready after ${elapsedMs}ms (${attempts} attempt(s))` });

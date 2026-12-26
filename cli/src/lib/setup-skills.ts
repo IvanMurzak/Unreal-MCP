@@ -14,7 +14,7 @@ import { CLI_NAME } from './cli-guide.js';
 import { buildGuideFiles, RETIRED_SKILL_NAMES, SKILL_METADATA } from './skill-guides.js';
 import { CloudSignIn } from '../utils/cloud-sign-in.js';
 import { resolveConnection, type ResolvedConnection } from '../utils/config.js';
-import { askWithRenewal, probeUnauthorized, describeServer, probePing, tokenProblem } from '../utils/probe.js';
+import { askWithRenewal, describeServer, probePing, tokenProblem } from '../utils/probe.js';
 import { runSystemTool } from './run-tool.js';
 import { isToolSuccess } from './session.js';
 import { toolErrorText, toolResponseText } from './tool-outcome.js';
@@ -230,7 +230,7 @@ async function generateEditorSkills(projectDir: string, skillsPath: string, opts
   const { url } = conn;
   const badToken = tokenProblem(conn.token);
   if (badToken) return { generated: false, reachable: false, reason: badToken };
-  const probe = await askWithRenewal(conn, signIn, (token) => probePing(url, { token, timeoutMs, fetchImpl: opts.fetchImpl }), probeUnauthorized);
+  const probe = await askWithRenewal(conn, signIn, (token) => probePing(url, { token, timeoutMs, fetchImpl: opts.fetchImpl }));
   if (!probe.ok) {
     return { generated: false, reachable: false, reason: `no editor answered at ${url} (${probe.reason})`, server: describeServer(probe, { ...conn, projectDir }) };
   }

@@ -111,24 +111,18 @@ export async function probePing(baseUrl: string, opts: ProbeOptions = {}): Promi
  * {@link ask} the server, and once more with a renewed sign-in when it refuses (401) the machine's ai-game.dev one. The
  * new token stays in `conn`. A token the user set is never renewed.
  */
-export async function askWithRenewal<T>(
+export async function askWithRenewal<T extends { httpStatus?: number }>(
   conn: ResolvedConnection,
   signIn: CloudSignIn,
   ask: (token: string | undefined, renewed: boolean) => Promise<T>,
-  refused: (answer: T) => boolean,
 ): Promise<T> {
   const answer = await ask(conn.token, false);
-  if (!conn.signIn || !refused(answer)) return answer;
+  if (!conn.signIn || answer.httpStatus !== 401) return answer;
   // No token: the store was busy when it was read.
   const token = await (conn.token === undefined ? signIn.read() : signIn.renew());
   if (token === undefined) return answer;
   conn.token = token;
   return ask(token, true);
-}
-
-/** Whether a probe was refused in a way that a renewed sign-in may help. */
-export function probeUnauthorized(probe: ProbeResult): boolean {
-  return probe.httpStatus === 401;
 }
 
 async function probeEndpoint(baseUrl: string, route: string, opts: ProbeOptions, timeoutMs: number): Promise<ProbeResult> {

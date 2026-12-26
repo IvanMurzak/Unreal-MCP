@@ -50,7 +50,7 @@ async function invokeTool(routePrefix: string, opts: RunToolOptions): Promise<Ru
   }
 
   const endpoint = `${conn.url}${routePrefix}/${encodeURIComponent(opts.toolName)}`;
-  const result = await askWithRenewal(conn, signIn, (token) => post(endpoint, token, body.json, opts), (r) => r.httpStatus === 401);
+  const result = await askWithRenewal(conn, signIn, (token) => post(endpoint, token, body.json, opts));
   if (result.kind === 'success' || result.httpStatus !== 401) return result;
   const text = result.message.replace(/[.\s]+$/, '');
   return { ...result, message: `${text}. ${signInAdvice({ ...conn, withheld: conn.withheld ?? opts.withheld })}` };
