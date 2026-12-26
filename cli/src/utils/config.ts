@@ -36,7 +36,7 @@ import { isAbsoluteLoopbackHost, resolveLocalBindPort } from './port.js';
 import { readProjectMarker } from './project-marker.js';
 
 /** The hosted authorization-server root used when a stored credential carries no `serverTarget`. */
-const DEFAULT_CLOUD_AS_ROOT = 'https://ai-game.dev';
+export const DEFAULT_CLOUD_AS_ROOT = 'https://ai-game.dev';
 
 export interface ResolvedConnection {
   /** Base URL with no trailing slash. */
@@ -45,6 +45,8 @@ export interface ResolvedConnection {
   token: string | undefined;
   /** Where the URL came from — for diagnostics / `status`. */
   source: 'override' | 'process-env' | 'env-file' | 'plugin-config' | 'deterministic-port';
+  /** The project's own Cloud mode: only there the ai-game.dev sign-in (`login`) is used. */
+  cloud?: boolean;
 }
 
 /**
@@ -162,14 +164,16 @@ export async function resolveConnection(opts: ResolveConnectionOptions): Promise
       // it) > machine store via provider. The machine store is consulted ONLY
       // in Cloud mode — a Custom-mode host authenticates with its own
       // `token`/`authOption` gate and never a cloud credential.
+      const cloud = isCloudMode(pluginConfig);
       let resolvedToken = token ?? fromConfig.token;
-      if (resolvedToken === undefined && isCloudMode(pluginConfig)) {
+      if (resolvedToken === undefined && cloud) {
         resolvedToken = await readMachineStoreAccessToken(opts.machineAuth);
       }
       return {
         url: resolveCustomHostUrl(fromConfig.url, projectDir),
         token: resolvedToken,
         source: 'plugin-config',
+        ...(cloud ? { cloud } : {}),
       };
     }
   }

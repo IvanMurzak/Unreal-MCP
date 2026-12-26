@@ -9,11 +9,11 @@ import * as path from 'path';
 import { getAgentById, getAgentIds } from '../utils/agents.js';
 import { asError } from '../utils/error.js';
 import { emitProgress } from './progress.js';
-import type { ProgressCallback } from './types.js';
+import type { McpServerStatus, ProgressCallback } from './types.js';
 import { CLI_NAME } from './cli-guide.js';
 import { buildGuideFiles, RETIRED_SKILL_NAMES, SKILL_METADATA } from './skill-guides.js';
-import { resolveConnection } from '../utils/config.js';
-import { probePing } from '../utils/probe.js';
+import { resolveConnection, type ResolvedConnection } from '../utils/config.js';
+import { describeServer, probePing } from '../utils/probe.js';
 import { runSystemTool } from './run-tool.js';
 import { isToolSuccess } from './session.js';
 import { toolErrorText, toolResponseText } from './tool-outcome.js';
@@ -42,7 +42,14 @@ export interface SetupSkillsOptions {
  */
 export type EditorSkillsOutcome =
   | { generated: true; message: string }
-  | { generated: false; reachable: boolean; reason: string };
+  | {
+      generated: false;
+      /** The editor answered. */
+      reachable: boolean;
+      reason: string;
+      /** What the MCP server answered instead of the editor; absent when the editor answered or no server was asked. */
+      server?: McpServerStatus;
+    };
 
 /** What setup-skills prints when no editor wrote `unreal-rql`. */
 export const EDITOR_SKILLS_HINT =
@@ -210,17 +217,18 @@ export const EDITOR_SKILLS_STAGING = 'Saved/UnrealMcp/skills-staging';
  * it writes into a staging folder there and this CLI moves the files. Never throws: no editor is an outcome, not an error.
  */
 async function generateEditorSkills(projectDir: string, skillsPath: string, opts: SetupSkillsOptions): Promise<EditorSkillsOutcome> {
-  let url: string;
-  let token: string | undefined;
+  let conn: ResolvedConnection;
   try {
-    const conn = await resolveConnection({ projectDir, url: opts.url, token: opts.token });
-    url = conn.url;
-    token = conn.token;
+    conn = await resolveConnection({ projectDir, url: opts.url, token: opts.token });
   } catch (err) {
     return { generated: false, reachable: false, reason: asError(err).message };
   }
+  const { url, token } = conn;
   const probe = await probePing(url, { token, timeoutMs: opts.probeTimeoutMs ?? 3000, fetchImpl: opts.fetchImpl });
-  if (!probe.ok) return { generated: false, reachable: false, reason: `no editor answered at ${url} (${probe.reason})` };
+  if (!probe.ok) {
+    const server = describeServer(probe, conn);
+    return { generated: false, reachable: false, reason: `no editor answered at ${url} (${probe.reason}). ${server.message}`, server };
+  }
   emitProgress(opts.onProgress, { phase: 'info', message: 'Asking the editor for its skills (unreal-rql, tools)' });
   const staging = `${EDITOR_SKILLS_STAGING}/${process.pid}-${Date.now()}`;
   const result = await runSystemTool({

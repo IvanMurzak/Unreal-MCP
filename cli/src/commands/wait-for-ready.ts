@@ -6,7 +6,7 @@ import { isUnrealProjectDir } from '../utils/project.js';
 import * as ui from '../utils/ui.js';
 
 export const waitForReadyCommand = new Command('wait-for-ready')
-  .description('Block until the project\'s MCP server responds to a ping (exit 14 on timeout, 7 when the project\'s editor cannot start its Zen server)')
+  .description('Block until the project\'s editor answers a ping through its MCP server (exit 14 on timeout, 7 when the project\'s editor cannot start its Zen server)')
   .option('-p, --path <dir>', 'Unreal project directory (defaults to cwd)')
   .option('--url <url>', 'Explicit MCP server URL override')
   .option('--token <token>', 'Bearer token override')
@@ -32,17 +32,18 @@ export const waitForReadyCommand = new Command('wait-for-ready')
       },
     });
     const data = { url: result.url, elapsedMs: result.elapsedMs, attempts: result.attempts };
+    const failed = result.kind === 'failure' && result.server ? { ...data, server: result.server } : data;
     if (result.kind === 'failure' && result.zenPortConflict) {
       spinner?.error(result.lastReason);
       out.record(FAILURE.unreachable.code, result.lastReason);
-      out.finish(FAILURE.unreachable.exit, { ...data, zenPortConflict: result.zenPortConflict });
+      out.finish(FAILURE.unreachable.exit, { ...failed, zenPortConflict: result.zenPortConflict });
       return;
     }
     if (result.kind === 'failure') {
-      const message = `Not ready after ${result.elapsedMs}ms (${result.attempts} attempts): ${result.lastReason}`;
+      const message = `Not ready after ${result.elapsedMs}ms (${result.attempts} attempts): ${result.server?.message ?? result.lastReason}`;
       spinner?.error(message);
       out.record(FAILURE.timeout.code, message);
-      out.finish(FAILURE.timeout.exit, data);
+      out.finish(FAILURE.timeout.exit, failed);
       return;
     }
     spinner?.success(`Ready after ${result.elapsedMs}ms (${result.attempts} attempt(s)) — ${result.url}`);

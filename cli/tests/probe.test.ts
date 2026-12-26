@@ -1,9 +1,13 @@
-import { describe, expect, it } from 'vitest';
+import { createServer, type Server } from 'node:http';
+import type { AddressInfo } from 'node:net';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
 import {
   LEGACY_PING_ENDPOINT,
   PING_ENDPOINT,
+  describeServer,
   probePing,
+  type ProbeFailure,
 } from '../src/utils/probe.js';
 
 function response(status: number, body = '{}'): Response {
@@ -102,5 +106,138 @@ describe('probePing endpoint routing (§2.4 system-tool surface)', () => {
     expect(headers['Content-Type']).toBe('application/json');
     expect(seen?.method).toBe('POST');
     expect(seen?.body).toBe('{}');
+  });
+});
+
+const NO_EDITOR = 'No engine plugin is connected to this session, so the request was not sent. Open the project in its engine editor.';
+const json = (error: string): string => JSON.stringify({ error });
+
+describe('probePing: what the answer means', () => {
+  const base = 'http://localhost:5220';
+  const LOCAL = { url: base, source: 'deterministic-port' } as const;
+
+  /** Both routes answer the same. */
+  async function probe(status: number, body: string) {
+    const { calls, impl } = recordingFetch({
+      [`${base}${PING_ENDPOINT}`]: response(status, body),
+      [`${base}${LEGACY_PING_ENDPOINT}`]: response(status, body),
+    });
+    return { result: await probePing(base, { fetchImpl: impl }), calls };
+  }
+  async function failure(status: number, body: string): Promise<ProbeFailure> {
+    const { result } = await probe(status, body);
+    if (result.ok) throw new Error('expected a failure');
+    return result;
+  }
+  const unreachable = (reason: string): ProbeFailure => ({ ok: false, baseUrl: base, state: 'unreachable', reason });
+
+  it.each([
+    [503, json(NO_EDITOR)],
+    [503, json('No game engine is connected for your account. To set up: call enroll_engine_plugin.')],
+    [503, json('The engine for this project is not connected — open the project in your editor.')],
+    [500, json('No connected clients')],
+  ])('HTTP %i %s: no editor, and the legacy route is not asked', async (status, body) => {
+    const { result, calls } = await probe(status, body);
+    expect(result).toMatchObject({ ok: false, state: 'no-editor', reason: `HTTP ${status}`, httpStatus: status });
+    expect(calls).toHaveLength(1);
+  });
+
+  it.each([401, 403])('HTTP %i: sign-in refused, and the legacy route is not asked', async (status) => {
+    const { result, calls } = await probe(status, '');
+    expect(result).toMatchObject({ ok: false, state: 'sign-in-refused', httpStatus: status });
+    expect(calls).toHaveLength(1);
+  });
+
+  it.each([
+    ['an empty body', 503, ''],
+    ['a proxy page', 503, '<html><body>No engine plugin is connected</body></html>'],
+    ['a reconnecting plugin', 503, json('The engine plugin is reconnecting or offline, so the request was not sent.')],
+    ['a bad gateway', 502, 'Bad Gateway'],
+    ['another web server', 404, 'Not Found'],
+  ])('%s is a server error, not a missing editor', async (_name, status, body) => {
+    expect(await failure(status, body)).toMatchObject({ state: 'server-error', reason: `HTTP ${status}` });
+  });
+
+  it.each([['a web page', '<html></html>'], ['an empty body', ''], ['an error status', '{"status":"error"}']])(
+    'HTTP 200 with %s is not a connected editor', async (_name, body) => {
+      expect(await failure(200, body)).toMatchObject({ state: 'server-error', reason: 'HTTP 200 without a ping answer', httpStatus: 200 });
+    });
+
+  // What the servers of a pre-§2.4 plugin answer on the system route: the plugin is connected, its `ping` is a standard tool.
+  it.each([
+    [404, json("System tool 'ping' not found.")],
+    [500, json("Invoke 'ping' returned null result.")],
+  ])('an old plugin (system route HTTP %i) still passes through the legacy route', async (status, body) => {
+    const { impl } = recordingFetch({
+      [`${base}${PING_ENDPOINT}`]: response(status, body),
+      [`${base}${LEGACY_PING_ENDPOINT}`]: response(200, '{"status":"success","structured":{"result":"pong"}}'),
+    });
+    expect((await probePing(base, { fetchImpl: impl })).ok).toBe(true);
+  });
+
+  it('a token HTTP cannot carry is refused without printing it', async () => {
+    const { calls, impl } = recordingFetch({});
+    const result = await probePing(base, { token: 'SECRET\nline', fetchImpl: impl });
+    expect(calls).toHaveLength(0);
+    const server = describeServer(result, LOCAL);
+    expect(server).toMatchObject({ reachable: false, state: 'unreachable' });
+    expect(server.message).toContain('the token contains');
+    expect(JSON.stringify([result, server])).not.toContain('SECRET');
+  });
+
+  it('server data: reachable is true whenever the server answered', async () => {
+    expect(describeServer(await failure(503, json(NO_EDITOR)), LOCAL)).toEqual({
+      url: base, reachable: true, state: 'no-editor', reason: 'HTTP 503', httpStatus: 503, code: 'NO_EDITOR_CONNECTED',
+      message: expect.stringContaining('is running, but no Unreal Editor is connected'),
+    });
+    expect(describeServer(unreachable('connection refused'), LOCAL)).toEqual({
+      url: base, reachable: false, state: 'unreachable', reason: 'connection refused', code: 'UNREACHABLE',
+      message: expect.stringContaining('is not reachable (connection refused). Run `unreal-mcp-cli open --headless`'),
+    });
+    expect(describeServer((await probe(200, '{"status":"success"}')).result, LOCAL)).toEqual({ url: base, reachable: true, state: 'ready' });
+  });
+
+  it('a refused sign-in: login only in Cloud mode', async () => {
+    const refused = await failure(401, json('invalid_token'));
+    const cloud = describeServer(refused, { url: 'https://ai-game.dev/mcp', source: 'plugin-config', cloud: true });
+    expect(cloud.code).toBe('NOT_AUTHENTICATED');
+    expect(cloud.message).toContain('(HTTP 401: invalid_token). Run `unreal-mcp-cli login`,');
+    expect(describeServer(refused, { url: 'https://dev.example/mcp', source: 'plugin-config', cloud: true }).message)
+      .toContain('`unreal-mcp-cli login --base-url https://dev.example`');
+    expect(describeServer(refused, LOCAL).message).toContain('Pass a valid token of this server with --token');
+  });
+
+  it('the advice fits the failure', async () => {
+    const message = (f: ProbeFailure, source: 'override' | 'deterministic-port' = 'deterministic-port', url: string = base) =>
+      describeServer(f, { url, source }).message;
+    expect(message(await failure(503, json('Reloading\r\nC++')))).toContain('(HTTP 503: Reloading C++). It may be busy');
+    expect(message(await failure(503, '<html>x</html>'))).toContain('(HTTP 503). It may be busy');
+    expect(message(await failure(404, ''))).toContain('Check that this is the URL');
+    expect(message(unreachable('timed out'))).toContain('did not answer in time');
+    expect(message(unreachable('connection refused'), 'override')).toContain(`open --headless --url ${base}\``);
+    expect(message(unreachable('connection refused'), 'override', 'https://mcp.example')).toContain('Check the URL and your network');
+  });
+});
+
+describe('probePing: a body that never comes', () => {
+  let server: Server;
+  let asked = 0;
+  beforeAll(async () => {
+    server = createServer((_req, res) => {
+      asked++;
+      res.writeHead(503, { 'Content-Length': '10' });
+      res.write('{');
+    });
+    await new Promise<void>((r) => server.listen(0, '127.0.0.1', r));
+  });
+  afterAll(async () => {
+    server.closeAllConnections();
+    await new Promise((r) => server.close(r));
+  });
+
+  it('the server answered; it is not asked twice', async () => {
+    const url = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+    expect(await probePing(url, { timeoutMs: 500 })).toMatchObject({ state: 'server-error', reason: 'HTTP 503, timed out', httpStatus: 503 });
+    expect(asked).toBe(1);
   });
 });

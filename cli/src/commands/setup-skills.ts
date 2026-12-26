@@ -36,6 +36,10 @@ export const setupSkillsCommand = new Command('setup-skills')
     const editor = result.editorSkills;
     if (editor?.generated) ui.success(`Editor skills (unreal-rql with the extension guides, one per tool): ${editor.message}.`);
     else if (editor?.reachable) ui.warn(`The editor did not write its skills: ${editor.reason}`);
+    // A refused sign-in or a server error: starting the editor (the hint below) does not help.
+    else if (editor?.server?.message && (editor.server.state === 'sign-in-refused' || editor.server.state === 'server-error')) {
+      ui.warn(`The editor was not asked for its skills. ${editor.server.message}`);
+    }
     if (editor && !editor.generated) ui.info(EDITOR_SKILLS_HINT);
     if (result.skipped.length > 0 && !result.written) {
       ui.info(`Not written: ${result.skipped.join(', ')} (see the warning above).`);

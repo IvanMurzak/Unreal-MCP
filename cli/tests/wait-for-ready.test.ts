@@ -54,4 +54,24 @@ describe('waitForReady', () => {
       expect(r.attempts).toBeGreaterThan(0);
     }
   });
+
+  it.each([
+    [401, '', 'sign-in-refused', 'refused the sign-in'],
+    [403, '', 'sign-in-refused', 'refused the sign-in'],
+    [503, '{"error":"No engine plugin is connected."}', 'no-editor', 'no Unreal Editor is connected'],
+    [200, '<html></html>', 'server-error', 'without a ping answer'],
+  ])('HTTP %i %s is never ready; the timeout says why', async (status, body, state, text) => {
+    let clock = 0;
+    const r = await waitForReady({
+      url: 'http://localhost:5220',
+      timeoutMs: 3000,
+      intervalMs: 1000,
+      fetchImpl: (async () => fakeResponse({ ok: status === 200, status, body })) as unknown as typeof fetch,
+      nowImpl: () => clock,
+      sleepImpl: async (ms) => void (clock += ms),
+    });
+    if (r.kind !== 'failure') throw new Error('expected a failure');
+    expect(r.server).toMatchObject({ reachable: true, state });
+    expect(r.error.message).toContain(text);
+  });
 });
