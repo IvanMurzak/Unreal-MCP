@@ -4,7 +4,7 @@
 // sockets. Library-safe.
 
 import { resolveConnection, type ResolvedConnection } from '../utils/config.js';
-import { describeServer, probePing, serverStateText, tokenProblem } from '../utils/probe.js';
+import { describeServer, probePing, probeTimedOut, serverStateText, tokenProblem } from '../utils/probe.js';
 import { asError } from '../utils/error.js';
 import { emitProgress } from './progress.js';
 import { listProcesses } from './close.js';
@@ -39,7 +39,7 @@ export async function waitForReady(opts: WaitForReadyOptions = {}): Promise<Wait
   }
   const { url, token } = conn;
   const badToken = tokenProblem(token);
-  if (badToken) return { kind: 'failure', success: false, url, elapsedMs: 0, attempts: 0, lastReason: badToken, error: new Error(badToken) };
+  if (badToken) return { kind: 'failure', success: false, url, elapsedMs: 0, attempts: 0, lastReason: badToken, error: new Error(badToken), invalidInput: true };
 
   // A project's editor that cannot start its Zen server never answers: say why instead of waiting out the timeout.
   const project = opts.projectDir ? readUProject(opts.projectDir) : null;
@@ -68,14 +68,18 @@ export async function waitForReady(opts: WaitForReadyOptions = {}): Promise<Wait
 
   while (now() < deadline) {
     attempts += 1;
-    const probe = await probePing(url, { token, timeoutMs: probeTimeoutMs, fetchImpl: opts.fetchImpl });
+    const remainingMs = deadline - now();
+    const probe = await probePing(url, { token, timeoutMs: Math.min(probeTimeoutMs, remainingMs), fetchImpl: opts.fetchImpl });
     if (probe.ok) {
       const elapsedMs = now() - start;
       emitProgress(opts.onProgress, { phase: 'done', message: `Ready after ${elapsedMs}ms (${attempts} attempt(s))` });
       return { kind: 'success', success: true, url, elapsedMs, attempts };
     }
-    lastReason = probe.reason;
-    server = describeServer(probe, { ...conn, projectDir: opts.projectDir });
+    // A last probe cut short by the deadline says nothing new: keep what the server answered before.
+    if (server === undefined || remainingMs >= probeTimeoutMs || !probeTimedOut(probe)) {
+      lastReason = probe.reason;
+      server = describeServer(probe, { ...conn, projectDir: opts.projectDir });
+    }
     const zenPortConflict = zenConflict();
     const zenConfirmed = zenPortConflict !== undefined && zenSeen;
     zenSeen = zenPortConflict !== undefined;

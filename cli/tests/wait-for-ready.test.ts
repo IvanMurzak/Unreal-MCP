@@ -12,7 +12,7 @@ describe('waitForReady', () => {
         (err as Error & { cause?: unknown }).cause = { code: 'ECONNREFUSED' };
         throw err;
       }
-      return fakeResponse({ ok: true, status: 200, body: '{}' });
+      return fakeResponse({ ok: true, status: 200, body: '{"status":"success","structured":{"result":"pong"}}' });
     }) as unknown as typeof fetch;
 
     let clock = 0;
@@ -77,6 +77,32 @@ describe('waitForReady', () => {
 
   it('an unusable token fails at once: waiting does not help', async () => {
     const r = await waitForReady({ url: 'http://localhost:5220', token: 'SECRET\nline' });
-    expect(r).toMatchObject({ kind: 'failure', attempts: 0, lastReason: expect.stringContaining('the token contains') });
+    expect(r).toMatchObject({ kind: 'failure', invalidInput: true, attempts: 0, lastReason: expect.stringContaining('the token contains') });
+  });
+
+  /** A server that never answers: the call ends only when the probe's own deadline aborts it. */
+  const stalled = (init: RequestInit): Promise<Response> => new Promise((_resolve, reject) => {
+    init.signal!.addEventListener('abort', () => reject(Object.assign(new Error('aborted'), { name: 'AbortError' })));
+  });
+
+  it('a stalled server does not hold the wait past its timeout', async () => {
+    const started = Date.now();
+    const r = await waitForReady({
+      url: 'http://localhost:5220', timeoutMs: 300, fetchImpl: ((_url: string, init: RequestInit) => stalled(init)) as unknown as typeof fetch,
+    });
+    expect(Date.now() - started).toBeLessThan(2000);
+    expect(r).toMatchObject({ kind: 'failure', lastReason: 'timed out', server: { state: 'unreachable' } });
+  });
+
+  it('a last probe cut short by the deadline keeps the earlier reason', async () => {
+    let calls = 0;
+    const r = await waitForReady({
+      url: 'http://localhost:5220', timeoutMs: 400, intervalMs: 100,
+      fetchImpl: ((_url: string, init: RequestInit) => ++calls === 1
+        ? Promise.resolve(fakeResponse({ ok: false, status: 503, body: '{"error":"No engine plugin is connected."}' }))
+        : stalled(init)) as unknown as typeof fetch,
+    });
+    expect(calls).toBe(2);
+    expect(r).toMatchObject({ kind: 'failure', lastReason: 'HTTP 503', server: { state: 'no-editor' } });
   });
 });

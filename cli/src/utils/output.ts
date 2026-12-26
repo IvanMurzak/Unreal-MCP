@@ -9,15 +9,14 @@ import { Option } from 'commander';
 import { CommandOutput as ContractOutput, OUTPUT_FORMATS, type EnvelopeError as ContractEnvelopeError } from '@baizor/gamedev-cli-core';
 import { ExitCode, UsageError, type ExitCodeValue } from './exit-codes.js';
 import * as ui from './ui.js';
-import type { McpServerErrorCode } from '../lib/types.js';
 
 export { OUTPUT_FORMATS, formatFromArgv, isMachineFormat } from '@baizor/gamedev-cli-core';
 
-/** Error codes of the envelope (UPPER_SNAKE); those of the MCP server's state are also in `data.server.code`. */
+/** Error codes of the envelope (UPPER_SNAKE). */
 export type ErrorCode =
-  | McpServerErrorCode
   | 'USAGE'
   | 'TOOL_FAILED'
+  | 'UNREACHABLE'
   | 'TIMEOUT'
   | 'BUSY'
   | 'AWAITING_INPUT'
@@ -28,6 +27,7 @@ export type ErrorCode =
   | 'PROJECT_OPEN'
   | 'NOT_FOUND'
   | 'INTERRUPTED'
+  | 'NOT_AUTHENTICATED'
   | 'ERROR';
 
 /** One envelope error (`{code, message, httpStatus?}`): the shared contract's, with this CLI's codes. */

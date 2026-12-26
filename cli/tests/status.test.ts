@@ -39,7 +39,7 @@ describe('getStatus', () => {
   it('probes reachability when not disabled', async () => {
     const dir = tmp();
     writeUProject(dir, 'MyGame', '5.7');
-    const fetchImpl = (async () => fakeResponse({ ok: true, status: 200, body: '{}' })) as unknown as typeof fetch;
+    const fetchImpl = (async () => fakeResponse({ ok: true, status: 200, body: '{"status":"success","structured":{"result":"pong"}}' })) as unknown as typeof fetch;
     const r = await getStatus({ projectDir: dir, fetchImpl, probeTimeoutMs: 1000 });
     expect(r.reachable).toBe(true);
     expect(r.server).toEqual({ url: r.connection.url, reachable: true, state: 'ready' });

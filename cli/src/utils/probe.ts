@@ -53,12 +53,18 @@ export type ProbeResult = ProbeSuccess | ProbeFailure;
 
 export interface ProbeOptions {
   token?: string;
+  /** For the whole probe, both routes together. Default 5000 ms. */
   timeoutMs?: number;
   /** Injectable fetch (defaults to global `fetch`). */
   fetchImpl?: typeof fetch;
 }
 
 const TIMED_OUT = 'timed out';
+
+/** The answer (or its body) did not come within the probe's time. */
+export function probeTimedOut(failure: ProbeFailure): boolean {
+  return failure.reason.endsWith(TIMED_OUT);
+}
 
 /**
  * Why HTTP cannot carry `token`, else `undefined`. Callers check it before {@link probePing}: no server is asked with
@@ -85,18 +91,21 @@ export function tokenProblem(token: string | undefined): string | undefined {
  * `sign-in-refused` the legacy route cannot do better. A server that cannot be reached, or stalls, is not asked twice.
  */
 export async function probePing(baseUrl: string, opts: ProbeOptions = {}): Promise<ProbeResult> {
-  const primary = await probeEndpoint(baseUrl, PING_ENDPOINT, opts);
-  if (primary.ok || primary.state !== 'server-error' || primary.reason.endsWith(TIMED_OUT)) return primary;
+  const timeoutMs = typeof opts.timeoutMs === 'number' && opts.timeoutMs > 0 ? opts.timeoutMs : 5000;
+  const deadline = Date.now() + timeoutMs;
+  const primary = await probeEndpoint(baseUrl, PING_ENDPOINT, opts, timeoutMs);
+  if (primary.ok || primary.state !== 'server-error' || probeTimedOut(primary)) return primary;
 
-  const fallback = await probeEndpoint(baseUrl, LEGACY_PING_ENDPOINT, opts);
+  const remainingMs = deadline - Date.now();
+  if (remainingMs <= 0) return primary;
+  const fallback = await probeEndpoint(baseUrl, LEGACY_PING_ENDPOINT, opts, remainingMs);
   // Surface the SYSTEM route's failure when neither answered: it is the route
   // this CLI expects, so its status is the actionable one.
   return fallback.ok ? fallback : primary;
 }
 
-async function probeEndpoint(baseUrl: string, route: string, opts: ProbeOptions): Promise<ProbeResult> {
+async function probeEndpoint(baseUrl: string, route: string, opts: ProbeOptions, timeoutMs: number): Promise<ProbeResult> {
   const endpoint = `${baseUrl}${route}`;
-  const timeoutMs = typeof opts.timeoutMs === 'number' && opts.timeoutMs > 0 ? opts.timeoutMs : 5000;
   const fetchImpl = opts.fetchImpl ?? globalThis.fetch;
 
   const headers: Record<string, string> = { 'Content-Type': 'application/json' };
@@ -117,8 +126,9 @@ async function probeEndpoint(baseUrl: string, route: string, opts: ProbeOptions)
     );
     const data = parseJsonOrText(text);
     if (!response.ok) return httpFailure(baseUrl, response.status, data);
-    // Another web server on this URL also answers 200: only the tool's own answer means an editor.
-    if (typeof data === 'object' && data !== null && (data as { status?: unknown }).status !== 'error') {
+    // Another web server on this URL also answers 200: only the tool's own answer means an editor. Every server version
+    // sends `status: "success"` with it, on both routes.
+    if ((data as { status?: unknown } | null)?.status === 'success') {
       return { ok: true, baseUrl, httpStatus: response.status, data };
     }
     return { ok: false, baseUrl, state: 'server-error', reason: `HTTP ${response.status} without a ping answer`, httpStatus: response.status };
@@ -228,7 +238,7 @@ function failureMessage(failure: ProbeFailure, conn: AskedConnection): string {
             : 'Pass a valid token of this server with --token or UNREAL_MCP_TOKEN (the `unreal-mcp-cli login` sign-in is used only for a project in Cloud mode, without --url).');
     case 'server-error':
       return `The server at ${url} answered with an error (${answer}). `
-        + (httpStatus >= 500 || httpStatus === 408 || httpStatus === 429 || reason.endsWith(TIMED_OUT)
+        + (httpStatus >= 500 || httpStatus === 408 || httpStatus === 429 || probeTimedOut(failure)
           ? 'It may be busy or restarting: try again in a minute.'
           : `Check that this is the URL of the MCP server and that the plugin is up to date (\`unreal-mcp-cli update${project}\`).`);
     case 'unreachable':

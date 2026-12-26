@@ -46,6 +46,7 @@ export type EditorSkillsOutcome =
       generated: false;
       /** The editor answered. */
       reachable: boolean;
+      /** Short; `server.message` says what to do. */
       reason: string;
       /** What the MCP server answered instead of the editor; absent when the editor answered or no server was asked. */
       server?: McpServerStatus;
@@ -228,8 +229,7 @@ async function generateEditorSkills(projectDir: string, skillsPath: string, opts
   if (badToken) return { generated: false, reachable: false, reason: badToken };
   const probe = await probePing(url, { token, timeoutMs: opts.probeTimeoutMs ?? 3000, fetchImpl: opts.fetchImpl });
   if (!probe.ok) {
-    const server = describeServer(probe, { ...conn, projectDir });
-    return { generated: false, reachable: false, reason: `no editor answered at ${url} (${probe.reason}). ${server.message}`, server };
+    return { generated: false, reachable: false, reason: `no editor answered at ${url} (${probe.reason})`, server: describeServer(probe, { ...conn, projectDir }) };
   }
   emitProgress(opts.onProgress, { phase: 'info', message: 'Asking the editor for its skills (unreal-rql, tools)' });
   const staging = `${EDITOR_SKILLS_STAGING}/${process.pid}-${Date.now()}`;

@@ -39,6 +39,13 @@ export const waitForReadyCommand = new Command('wait-for-ready')
       out.finish(FAILURE.unreachable.exit, { ...failed, zenPortConflict: result.zenPortConflict });
       return;
     }
+    if (result.kind === 'failure' && result.invalidInput) {
+      const message = `Cannot wait for the MCP server: ${result.lastReason}`;
+      spinner?.error(message);
+      out.record(FAILURE.usage.code, message);
+      out.finish(FAILURE.usage.exit, data);
+      return;
+    }
     if (result.kind === 'failure') {
       const message = `Not ready after ${result.elapsedMs}ms (${result.attempts} attempts): ${result.server?.message ?? result.lastReason}`;
       spinner?.error(message);

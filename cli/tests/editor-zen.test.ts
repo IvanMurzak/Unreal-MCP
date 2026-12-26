@@ -207,7 +207,7 @@ describe('Zen port conflict of a project', () => {
     expect(r.editor?.zenPortConflict).toMatchObject({ port: 8558, pid: 32088, holder: { pid: 32088 } });
     expect(r.editor?.zenPortConflict?.message).toContain('The Unreal Editor cannot start its Zen storage server');
     // An editor that answers got past it.
-    const ok = (async () => ({ ok: true, status: 200, text: async () => '{}', json: async () => ({}) })) as unknown as typeof fetch;
+    const ok = (async () => ({ ok: true, status: 200, text: async () => '{"status":"success","structured":{"result":"pong"}}', json: async () => ({}) })) as unknown as typeof fetch;
     const answering = await getStatus({ projectDir: p.projectDir, fetchImpl: ok, listProcessesImpl: () => running, zenHolderImpl: holder });
     expect(answering.reachable).toBe(true);
     expect(answering.editor?.zenPortConflict).toBeUndefined();
@@ -279,7 +279,7 @@ describe('Zen port conflict of a project', () => {
   it('status looks the holder up only for an editor that does not answer', async () => {
     const p = project(`${FOUND}\n${TERMINATE}\n`);
     const running = [{ pid: 9, commandLine: `UnrealEditor.exe "${p.uprojectPath}"` }];
-    const ok = (async () => ({ ok: true, status: 200, text: async () => '{}', json: async () => ({}) })) as unknown as typeof fetch;
+    const ok = (async () => ({ ok: true, status: 200, text: async () => '{"status":"success","structured":{"result":"pong"}}', json: async () => ({}) })) as unknown as typeof fetch;
     let asked = 0;
     const r = await getStatus({ projectDir: p.projectDir, fetchImpl: ok, listProcessesImpl: () => running, zenHolderImpl: () => (asked++, holder()) });
     expect(r.reachable).toBe(true);

@@ -85,4 +85,11 @@ describe('status / wait-for-ready with a server that answers no ping', () => {
     expect(missing.stdout).toContain('needs the editor: start it');
     expect(missing.stdout).not.toContain('was not asked');
   }, 40_000);
+
+  it('wait-for-ready with a token HTTP cannot carry is a usage error that does not print it', async () => {
+    const { stdout, stderr, exitCode } = await runCli('wait-for-ready', '--url', url, '--token', 'SECRET\nline', '--format', 'json');
+    expect(exitCode).toBe(2);
+    expect(JSON.parse(stdout).errors).toMatchObject([{ code: 'USAGE', message: expect.stringContaining('the token contains') }]);
+    expect(stdout + stderr).not.toContain('SECRET');
+  }, 40_000);
 });

@@ -42,7 +42,7 @@ describe('probePing endpoint routing (§2.4 system-tool surface)', () => {
 
   it('probes the system-tools route first and stops there on success', async () => {
     const { calls, impl } = recordingFetch({
-      [`${base}${PING_ENDPOINT}`]: response(200, '{"result":"pong"}'),
+      [`${base}${PING_ENDPOINT}`]: response(200, '{"status":"success","structured":{"result":"pong"}}'),
     });
 
     const result = await probePing(base, { fetchImpl: impl });
@@ -55,7 +55,7 @@ describe('probePing endpoint routing (§2.4 system-tool surface)', () => {
     // A newer CLI against an older plugin: `ping` is still a standard tool there.
     const { calls, impl } = recordingFetch({
       [`${base}${PING_ENDPOINT}`]: response(500),
-      [`${base}${LEGACY_PING_ENDPOINT}`]: response(200, '{"result":"pong"}'),
+      [`${base}${LEGACY_PING_ENDPOINT}`]: response(200, '{"status":"success","structured":{"result":"pong"}}'),
     });
 
     const result = await probePing(base, { fetchImpl: impl });
@@ -98,7 +98,7 @@ describe('probePing endpoint routing (§2.4 system-tool surface)', () => {
     let seen: RequestInit | undefined;
     const impl = (async (_url: string, init: RequestInit) => {
       seen = init;
-      return response(200, '{"result":"pong"}');
+      return response(200, '{"status":"success","structured":{"result":"pong"}}');
     }) as unknown as typeof fetch;
 
     await probePing(base, { token: 'abc123', fetchImpl: impl });
@@ -160,7 +160,8 @@ describe('probePing: what the answer means', () => {
     expect(await failure(status, body)).toMatchObject({ state: 'server-error', reason: `HTTP ${status}` });
   });
 
-  it.each([['a web page', '<html></html>'], ['an empty body', ''], ['an error status', '{"status":"error"}']])(
+  it.each([['a web page', '<html></html>'], ['an empty body', ''], ['an error status', '{"status":"error"}'],
+    ['another JSON service', '{"ok":true}'], ['a JSON error', '{"error":"x"}'], ['null', 'null']])(
     'HTTP 200 with %s is not a connected editor', async (_name, body) => {
       expect(await failure(200, body)).toMatchObject({ state: 'server-error', reason: 'HTTP 200 without a ping answer', httpStatus: 200 });
     });
@@ -228,6 +229,23 @@ describe('probePing: what the answer means', () => {
     expect(message(unreachable('connection refused'), 'override')).toContain(`open --headless --url ${base}\``);
     expect(message(unreachable('connection refused'), 'override', 'https://mcp.example')).toContain('Check the URL and your network');
   });
+});
+
+it('both routes share one time budget', async () => {
+  const slow = createServer((req, res) => {
+    // The system route answers an error after 300 ms; the legacy route never answers.
+    if (req.url === PING_ENDPOINT) setTimeout(() => { res.writeHead(500); res.end(); }, 300);
+  });
+  await new Promise<void>((r) => slow.listen(0, '127.0.0.1', r));
+  try {
+    const started = Date.now();
+    const url = `http://127.0.0.1:${(slow.address() as AddressInfo).port}`;
+    expect(await probePing(url, { timeoutMs: 1000 })).toMatchObject({ state: 'server-error', reason: 'HTTP 500' });
+    expect(Date.now() - started).toBeLessThan(1250);
+  } finally {
+    slow.closeAllConnections();
+    await new Promise((r) => slow.close(r));
+  }
 });
 
 describe('probePing: a body that never comes', () => {

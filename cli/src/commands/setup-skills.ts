@@ -34,14 +34,17 @@ export const setupSkillsCommand = new Command('setup-skills')
       return;
     }
     const editor = result.editorSkills;
-    if (editor?.generated) ui.success(`Editor skills (unreal-rql with the extension guides, one per tool): ${editor.message}.`);
-    else if (editor?.reachable) ui.warn(`The editor did not write its skills: ${editor.reason}`);
-    // Starting the editor (the hint) helps only when none is there, not with a refused sign-in, a server error or a bad token.
-    const noEditor = editor?.generated === false && (editor.server?.state === 'no-editor' || editor.server?.state === 'unreachable');
-    if (editor?.generated === false && !editor.reachable && !noEditor) {
+    if (editor?.generated) {
+      ui.success(`Editor skills (unreal-rql with the extension guides, one per tool): ${editor.message}.`);
+    } else if (editor?.reachable) {
+      ui.warn(`The editor did not write its skills: ${editor.reason}`);
+      ui.info(EDITOR_SKILLS_HINT);
+    } else if (editor?.server?.state === 'no-editor' || editor?.server?.state === 'unreachable') {
+      ui.info(EDITOR_SKILLS_HINT);
+    } else if (editor) {
+      // A refused sign-in, a server error or a bad token: starting the editor (the hint) does not help.
       ui.warn(`The editor was not asked for its skills: ${editor.server?.message ?? editor.reason}`);
     }
-    if (editor?.generated === false && (editor.reachable || noEditor)) ui.info(EDITOR_SKILLS_HINT);
     if (result.skipped.length > 0 && !result.written) {
       ui.info(`Not written: ${result.skipped.join(', ')} (see the warning above).`);
       return;

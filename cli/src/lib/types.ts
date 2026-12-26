@@ -723,7 +723,7 @@ export interface WaitForReadyOptions {
   timeoutMs?: number;
   /** Poll interval. Default 2000 ms. */
   intervalMs?: number;
-  /** Per-probe timeout. Default 4000 ms. */
+  /** Per-probe timeout, never longer than the time left. Default 4000 ms. */
   probeTimeoutMs?: number;
   fetchImpl?: typeof fetch;
   /** Injectable clock for tests. */
@@ -757,6 +757,8 @@ export interface WaitForReadyFailure {
   lastReason: string;
   /** On a timeout its message ends with {@link server}'s advice. */
   error: Error;
+  /** The wait never began: an input is unusable (a token HTTP cannot carry), so trying again does not help. */
+  invalidInput?: true;
   /** The server at the last ping; absent when none was sent. */
   server?: McpServerStatus;
   /** The wait stopped early: the project's editor cannot start its Zen storage server (its log says so). */
