@@ -557,19 +557,20 @@ class SlowStopTests(unittest.TestCase):
 
     def test_a_good_report_still_passes(self):
         popen = subprocess.Popen
-
-        def start(command, *args, **options):  # the patch is global: a Windows taskkill must stay itself
-            if not str(command[0]).endswith(suite.UE_EDITOR):
-                return popen(command, *args, **options)
-            report = next(a.split('=', 1)[1] for a in command if a.startswith('-ReportExportPath='))
-            (Path(report) / 'index.json').write_text('{}', encoding='utf-8')
-            return self.process
-
-        with tempfile.TemporaryDirectory() as temporary, self.never_ends(), contextlib.redirect_stdout(self.out), \
-                patch.object(suite, 'check_report', return_value={'passed': 1}), \
-                patch.object(suite.subprocess, 'Popen', start):
+        with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
-            result = suite.automation(root, root / 'Host.uproject', [], 60, zen_dir=root / 'zen')
+
+            def start(command, *args, **options):  # the patch is global: a Windows taskkill must stay itself
+                if str(command[0]) != str(root / suite.UE_EDITOR):
+                    return popen(command, *args, **options)
+                report = next(a.split('=', 1)[1] for a in command if a.startswith('-ReportExportPath='))
+                (Path(report) / 'index.json').write_text('{}', encoding='utf-8')
+                return self.process
+
+            with self.never_ends(), contextlib.redirect_stdout(self.out), \
+                    patch.object(suite, 'check_report', return_value={'passed': 1}), \
+                    patch.object(suite.subprocess, 'Popen', start):
+                result = suite.automation(root, root / 'Host.uproject', [], 60, zen_dir=root / 'zen')
         self.assertEqual(result['passed'], 1)
         self.assertIn('is still running', self.out.getvalue())
 
