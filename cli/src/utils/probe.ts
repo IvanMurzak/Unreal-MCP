@@ -179,10 +179,11 @@ function httpFailure(baseUrl: string, httpStatus: number, data: unknown): ProbeF
 }
 
 /** Human-readable text for each shared network-failure category. */
-const NETWORK_CATEGORY_TEXT: Record<NetworkFailureReason, string> = {
+const NETWORK_CATEGORY_TEXT: Record<NetworkFailureReason | 'timeout', string> = {
   'connection-refused': 'connection refused',
   'connection-reset': 'connection reset',
   'network-error': 'host not found or unreachable',
+  timeout: TIMED_OUT,
 };
 
 function classifyError(err: unknown): string {

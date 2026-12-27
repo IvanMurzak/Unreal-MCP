@@ -9,6 +9,7 @@ import { resolveConnection, type ResolvedConnection } from '../utils/config.js';
 import { asError } from '../utils/error.js';
 import { networkFailureReason } from '@baizor/gamedev-cli-core';
 import { fetchWithTimeout } from '../utils/http.js';
+import { CALLER_DEADLINE_ONLY } from '../utils/long-call.js';
 import { askWithRenewal, signInAdvice, tokenProblem } from '../utils/probe.js';
 import type {
   RunToolFailure,
@@ -88,7 +89,7 @@ async function post(endpoint: string, token: string | undefined, json: string, o
     const { response, text } = await fetchWithTimeout(
       fetchImpl,
       endpoint,
-      { method: 'POST', headers, body: json },
+      { method: 'POST', headers, body: json, ...CALLER_DEADLINE_ONLY },
       { timeoutMs, externalSignal: opts.signal, onTimeout: () => { timedOut = true; } },
       async (r) => ({ response: r, text: await r.text() }),
     );
