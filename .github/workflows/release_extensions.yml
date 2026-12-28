@@ -109,6 +109,15 @@ jobs:
           name: extension-suite-${{ matrix.ue }}-${{ matrix.os }}
           path: .artifacts/suite-result.json
           if-no-files-found: error
+      - name: Upload Automation report on failure
+        # Set only when the suite got as far as its editor phase; an earlier failure leaves it unset.
+        if: ${{ failure() && env.REPORT_DIR != '' }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: automation-report-${{ matrix.ue }}-${{ matrix.os }}
+          path: ${{ env.REPORT_DIR }}
+          if-no-files-found: ignore
+          retention-days: 7
       # Always the last step: cleanup, the lock release and the chain python link (`teardown` in ue_ci.py).
       - name: Teardown (cleanup, release the machine-wide UE lock)
         if: always() && env.CHAIN_PY != ''
