@@ -316,10 +316,9 @@ def automation(engine: Path, project: Path, selected: list[str], timeout: int,
                f"-abslog={report / 'editor.log'}", *ue_zen.editor_args(zen_dir)]
     editor = None
     # What the C / C++ runtime prints when it aborts (libmalloc, libc++) reaches no engine log.
-    stdout, stderr = report / "editor.stdout.log", report / "editor.stderr.log"
-    stacks = report / "editor.stacks.txt"
+    stderr, stacks = report / "editor.stderr.log", report / "editor.stacks.txt"
     try:
-        with stdout.open("wb") as out, stderr.open("wb") as err:
+        with (report / "editor.stdout.log").open("wb") as out, stderr.open("wb") as err:
             editor = subprocess.Popen(command, env=env, cwd=project.parent, stdout=out, stderr=err, start_new_session=NEW_SESSION)
         print(f"Started ONE owned editor PID {editor.pid}; report {report}", flush=True)
         deadline = time.monotonic() + timeout
