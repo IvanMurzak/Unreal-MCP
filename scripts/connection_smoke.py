@@ -74,6 +74,9 @@ MARK_NO_BINARY = "no sidecar binary resolved"
 MARK_BRIDGE_DOWNLOAD = "no bridge binary resolved; downloading"
 # Every downloader failure line starts "MCP bridge download" (never "downloaded", the success line) or "Cannot download".
 RE_BRIDGE_DOWNLOAD_FAILED = re.compile(r"\[Unreal-MCP\] (MCP bridge download(?!ed)|Cannot download the MCP bridge)")
+# Per request while waiting for the connection, so a dead editor is noticed between them. Over the server's own 15 s
+# tools/list limit, or a slow answer would be abandoned every time.
+MCP_WAIT_TIMEOUT = 20.0
 EDITOR_DIED = "the editor crashed or exited during the e2e battery"
 RE_FATAL = re.compile(r"Fatal error|Unhandled Exception|\[Callstack\]")
 
@@ -353,6 +356,8 @@ def run_e2e(url: str, rest_base: str, token: str | None, nonce: str,
     status, sid = mcp_initialize(url, token)
     if status != 200 or not sid:
         return False, f"initialize failed (HTTP {status})"
+    if editor_died():
+        return False, EDITOR_DIED
     mcp_post(url, token, {"jsonrpc": "2.0", "method": "notifications/initialized"}, sid)
     tools: list[str] = []
     for _ in range(6):
@@ -561,6 +566,9 @@ def scan_log(path: Path) -> dict:
     return {"plugin_loaded": MARK_PLUGIN_LOADED in text, "sidecar_spawned": MARK_SIDECAR_SPAWN in text,
             "no_binary": MARK_NO_BINARY in text and MARK_BRIDGE_DOWNLOAD not in text,
             "bridge_download_failed": MARK_BRIDGE_DOWNLOAD in text and bool(RE_BRIDGE_DOWNLOAD_FAILED.search(text)),
+            # "fatal" ends the wait for the connection; it also matches the callstack of a handled ensure, which an
+            # editor survives. "crashed" is only the engine's own crash header.
+            "crashed": bool(CRITICAL_ERROR.search(text)),
             "fatal": bool(RE_FATAL.search(text) or CRITICAL_ERROR.search(text))}
 
 
@@ -654,7 +662,7 @@ def main() -> int:
         proc = subprocess.Popen(cmd, stdout=output, stderr=subprocess.STDOUT, cwd=str(project.parent), env=editor_env)
 
     def editor_died() -> bool:
-        return proc.poll() is not None or bool(scan_log(logpath).get("fatal"))
+        return proc.poll() is not None or bool(scan_log(logpath).get("crashed"))
 
     connect_result = "TIMEOUT"
     e2e_ok: bool | None = None
@@ -682,12 +690,12 @@ def main() -> int:
                 connect_result = "EDITOR_CRASH"; break
             elapsed = int(time.monotonic() - start)
             if args.mode == "cloud":
-                status, _sid = mcp_initialize(mcp_url, token)
+                status, _sid = mcp_initialize(mcp_url, token, MCP_WAIT_TIMEOUT)
                 log(f"t+{elapsed:>3}s  /mcp init -> HTTP {status}  [sidecar={marks.get('sidecar_spawned')}]")
                 connected = status == 200
             else:
-                status, sid = mcp_initialize(mcp_url, token)
-                tools = mcp_list_tools(mcp_url, token, sid) if status == 200 else []
+                status, sid = mcp_initialize(mcp_url, token, MCP_WAIT_TIMEOUT)
+                tools = mcp_list_tools(mcp_url, token, sid, MCP_WAIT_TIMEOUT) if status == 200 else []
                 log(f"t+{elapsed:>3}s  /mcp init={status} tools={len(tools)}  [sidecar={marks.get('sidecar_spawned')}]")
                 connected = len(tools) > 0
             if connected:
@@ -709,9 +717,9 @@ def main() -> int:
                     log("chain-record: FAILED — tools/list returned no entries to record")
     finally:
         marks = scan_log(logpath) or marks
-        if proc.poll() is None and (marks.get("fatal") or connect_result == "TIMEOUT"):
+        if proc.poll() is None and (marks.get("crashed") or connect_result == "TIMEOUT"):
             sample_stacks(proc.pid, stackspath)
-            if marks.get("fatal"):
+            if marks.get("crashed"):
                 try:
                     proc.wait(timeout=CRASH_GRACE)  # let it finish its crash output
                 except subprocess.TimeoutExpired:

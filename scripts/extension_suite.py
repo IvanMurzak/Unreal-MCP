@@ -19,7 +19,7 @@ import textwrap
 import time
 
 import connection_smoke as smoke
-from editor_watch import CRASH_GRACE, CrashWatch, sample_stacks
+from editor_watch import CRASH_GRACE, CrashWatch
 from extension_release import components as extensions, supports_engine
 from ue_machine_lock import machine_lock
 import ubt_conflict
@@ -39,7 +39,6 @@ else:
 NEW_SESSION = os.name != "nt"
 LOG_TAIL = 100  # editor.log lines a failed run prints
 STDERR_TAIL = 30  # and lines of the editor's stderr
-MCP_TIMEOUT = 10  # seconds per MCP request while waiting for the connection, so a dead editor is noticed between them
 STOP_SECONDS = 180  # how long a killed process may take to end: over 30 s on a Windows runner at 100% CPU
 
 
@@ -316,13 +315,13 @@ def automation(engine: Path, project: Path, selected: list[str], timeout: int,
                f"-abslog={report / 'editor.log'}", *ue_zen.editor_args(zen_dir)]
     editor = None
     # What the C / C++ runtime prints when it aborts (libmalloc, libc++) reaches no engine log.
-    stderr, stacks = report / "editor.stderr.log", report / "editor.stacks.txt"
+    stderr = report / "editor.stderr.log"
     try:
         with (report / "editor.stdout.log").open("wb") as out, stderr.open("wb") as err:
             editor = subprocess.Popen(command, env=env, cwd=project.parent, stdout=out, stderr=err, start_new_session=NEW_SESSION)
         print(f"Started ONE owned editor PID {editor.pid}; report {report}", flush=True)
         deadline = time.monotonic() + timeout
-        crash = CrashWatch(editor.pid, report / "editor.log", stacks)
+        crash = CrashWatch(editor.pid, report / "editor.log", report / "editor.stacks.txt")
 
         def check_waiting(stage: str) -> None:
             if editor.poll() is not None:
@@ -348,8 +347,8 @@ def automation(engine: Path, project: Path, selected: list[str], timeout: int,
             while True:
                 check_waiting("before the MCP connection for E2E")
                 try:
-                    status, sid = smoke.mcp_initialize(url + "/mcp", None, MCP_TIMEOUT)
-                    tools = smoke.mcp_list_tools(url + "/mcp", None, sid, MCP_TIMEOUT) if status == 200 else []
+                    status, sid = smoke.mcp_initialize(url + "/mcp", None, smoke.MCP_WAIT_TIMEOUT)
+                    tools = smoke.mcp_list_tools(url + "/mcp", None, sid, smoke.MCP_WAIT_TIMEOUT) if status == 200 else []
                     expected = {t["name"] for n in selected for t in json.loads((extensions()[n] / "extension.json").read_text())["tools"]}
                     if expected.issubset(tools):
                         break
@@ -360,7 +359,13 @@ def automation(engine: Path, project: Path, selected: list[str], timeout: int,
             failures = run_e2e(project.parent, url, selected, env=env, timeout=max(1, deadline - time.monotonic()),
                                watch=lambda: check_waiting("during the extension E2E"))
             if failures:
-                raise ValueError("Extension E2E failed:\n" + "\n".join(failures))
+                failed = "Extension E2E failed:\n" + "\n".join(failures)
+                # The checks may have failed because the editor just died: then say so, after its crash output is written.
+                check_waiting(f"during the extension E2E. {failed}")
+                while crash.crash_seen:
+                    time.sleep(1)
+                    check_waiting(f"during the extension E2E. {failed}")
+                raise ValueError(failed)
             result["e2e"] = "passed"
         result.update(editorLaunches=1, editorPid=editor.pid, report=str(report))
         return result
@@ -368,7 +373,7 @@ def automation(engine: Path, project: Path, selected: list[str], timeout: int,
         # The job log is all a chain run keeps (it uploads no report folder).
         if editor:
             if isinstance(error, EditorFailure) and editor.poll() is None:
-                sample_stacks(editor.pid, stacks)
+                crash.take_stacks()
             print(f"Editor PID {editor.pid} {editor_state(editor)}; last {LOG_TAIL} lines of {report / 'editor.log'}:", flush=True)
             print_tail("editor.log", report / "editor.log", LOG_TAIL)
             print(f"Last {STDERR_TAIL} lines of {stderr}:", flush=True)

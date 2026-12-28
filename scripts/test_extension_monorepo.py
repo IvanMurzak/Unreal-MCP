@@ -502,6 +502,7 @@ class EditorFailureTests(unittest.TestCase):
                 return popen(command, *args, **options)
 
             with patch.object(suite.subprocess, 'Popen', start), patch.object(editor_watch, 'CRASH_GRACE', 2), \
+                    patch.object(editor_watch, 'sample_stacks'), \
                     contextlib.redirect_stdout(out), self.assertRaises(suite.EditorFailure) as raised:
                 suite.automation(root, root / 'Host.uproject', [], timeout, zen_dir=root / 'zen')
             return str(raised.exception), out.getvalue()
@@ -546,6 +547,39 @@ class EditorFailureTests(unittest.TestCase):
         error, _ = self.run_editor(self.CRASH + '(report / "index.json").write_text("{")\ntime.sleep(300)\n', timeout=200)
         self.assertLess(time.monotonic() - started, 60)
         self.assertIn('without a readable Automation report', error)
+
+    def test_a_crash_that_fails_the_last_e2e_check_is_reported_as_a_crash(self):
+        popen, out = suite.subprocess.Popen, io.StringIO()
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            binary = root / 'binary'
+            binary.touch()
+            logs = []
+
+            def start(command, *args, **options):
+                if str(command[0]) == str(root / suite.UE_EDITOR):
+                    options.pop('stdout').write(b'')
+                    logs.append(Path(next(a.split('=', 1)[1] for a in command if a.startswith('-abslog='))))
+                    (logs[0].parent / 'index.json').write_text('{}', encoding='utf-8')
+                elif str(command[0]) != str(binary):
+                    return popen(command, *args, **options)
+                return popen([sys.executable, '-c', 'import time; time.sleep(60)'], start_new_session=suite.NEW_SESSION)
+
+            def last_check_fails(*_, **__):
+                logs[0].write_text('LogMac: === Critical error: ===\n', encoding='utf-8')
+                return ['P/rql-query: connection lost']
+
+            with patch.object(suite.subprocess, 'Popen', start), patch.object(editor_watch, 'CRASH_GRACE', 1), \
+                    patch.object(editor_watch, 'sample_stacks') as sample, \
+                    patch.object(suite, 'check_report', return_value={}), patch.object(suite.smoke, 'wait_port', return_value=True), \
+                    patch.object(suite.smoke, 'mcp_initialize', return_value=(200, 's')), \
+                    patch.object(suite.smoke, 'mcp_list_tools', return_value=[]), \
+                    patch('run_extension_e2e.run', last_check_fails), \
+                    contextlib.redirect_stdout(out), self.assertRaises(suite.EditorFailure) as raised:
+                suite.automation(root, root / 'Host.uproject', [], 60, binary, binary, zen_dir=root / 'zen')
+        self.assertIn('Editor crashed', str(raised.exception))
+        self.assertIn('connection lost', str(raised.exception))
+        sample.assert_called_once()
 
 
 class CrashWatchTests(unittest.TestCase):

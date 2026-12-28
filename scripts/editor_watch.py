@@ -27,6 +27,17 @@ class CrashWatch:
         self.pid, self.log, self.stacks = pid, log, stacks
         self._crashed_at: float | None = None  # time.monotonic() of the look that found the critical error
         self._offset = 0
+        self._sampled = False
+
+    @property
+    def crash_seen(self) -> bool:
+        return self._crashed_at is not None
+
+    def take_stacks(self) -> None:
+        """Sample the editor, only once: a sample that failed or timed out is not worth its time again."""
+        if not self._sampled:
+            self._sampled = True
+            sample_stacks(self.pid, self.stacks)
 
     def crashed(self) -> bool:
         """Whether the editor logged a critical error CRASH_GRACE seconds ago. Its stacks are taken when that is first
@@ -34,7 +45,7 @@ class CrashWatch:
         if self._crashed_at is None and self._new_critical_error():
             self._crashed_at = time.monotonic()
             print(f"Editor PID {self.pid} logged a critical error; it has {CRASH_GRACE} s to exit", flush=True)
-            sample_stacks(self.pid, self.stacks)
+            self.take_stacks()
         return self._crashed_at is not None and time.monotonic() - self._crashed_at >= CRASH_GRACE
 
     def _new_critical_error(self) -> bool:
@@ -51,8 +62,8 @@ class CrashWatch:
 
 
 def sample_stacks(pid: int, output: Path) -> None:
-    """macOS: write every thread's stack of the live process `pid` to `output`, once. Bounded in time; never raises."""
-    if sys.platform != "darwin" or output.exists():
+    """macOS: write every thread's stack of the live process `pid` to `output`. Bounded in time; never raises."""
+    if sys.platform != "darwin":
         return
     try:
         done = subprocess.run([str(SAMPLE), str(pid), "1", "-file", str(output)], stdin=subprocess.DEVNULL,

@@ -556,8 +556,13 @@ class ConnectionSmokeLogTests(unittest.TestCase):
         self.assertFalse(marks["bridge_download_failed"])
 
     def test_a_critical_error_without_a_fatal_error_line_is_a_crash(self):
-        self.assertTrue(self.scan("[2026.12.27-23.34.24:270][941]LogMac: === Critical error: ===", "SIGABRT: abort() called")["fatal"])
+        self.assertTrue(self.scan("[2026.12.27-23.34.24:270][941]LogMac: === Critical error: ===", "SIGABRT: abort() called")["crashed"])
         self.assertFalse(self.scan("[2026.12.27-23.34.24:270][941]LogMac: Display: ready")["fatal"])
+
+    def test_a_handled_ensure_is_not_a_crash(self):
+        marks = self.scan("[2026.12.27-23.34.24:270][941]LogOutputDevice: Error: === Handled ensure: ===",
+                          "[2026.12.27-23.34.24:270][941]LogOutputDevice: Error: [Callstack] 0x00000001 UnrealEditor-Core!f() []")
+        self.assertFalse(marks["crashed"])
 
     def test_a_dead_editor_ends_the_battery(self):
         smoke = load("connection_smoke", ROOT / "scripts/connection_smoke.py")
