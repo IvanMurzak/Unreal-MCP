@@ -8,10 +8,12 @@ from pathlib import Path
 import subprocess
 import sys
 import tempfile
+import time
 import unittest
 from unittest.mock import patch
 import zipfile
 
+import editor_watch
 import extension_release as release
 import extension_suite as suite
 
@@ -499,8 +501,9 @@ class EditorFailureTests(unittest.TestCase):
                     command = [sys.executable, str(fake), *command[1:]]
                 return popen(command, *args, **options)
 
-            with patch.object(suite.subprocess, 'Popen', start), \
-                    contextlib.redirect_stdout(out), self.assertRaises(ValueError) as raised:
+            with patch.object(suite.subprocess, 'Popen', start), patch.object(editor_watch, 'CRASH_GRACE', 2), \
+                    patch.object(editor_watch, 'sample_stacks'), \
+                    contextlib.redirect_stdout(out), self.assertRaises(suite.EditorFailure) as raised:
                 suite.automation(root, root / 'Host.uproject', [], timeout, zen_dir=root / 'zen')
             return str(raised.exception), out.getvalue()
 
@@ -522,6 +525,99 @@ class EditorFailureTests(unittest.TestCase):
         self.assertIn('Editor timed out after 8 s without Automation report', error)
         self.assertIn('still running; last 100 lines', out)
         self.assertIn('editor.log| Loading', out)
+
+    CRASH = ('import pathlib\n'
+             'report = pathlib.Path(log).parent\n'
+             'open(log, "w").write("[2026.12.27-23.34.24:270][941]LogMac: === Critical error: ===\\nSIGABRT: abort() called\\n")\n')
+
+    def test_a_crashed_editor_that_hangs_fails_soon_with_what_it_printed(self):
+        started = time.monotonic()
+        error, out = self.run_editor(self.CRASH + 'print("libc++abi: terminating", file=sys.stderr, flush=True)\ntime.sleep(300)\n', timeout=200)
+        self.assertLess(time.monotonic() - started, 60)
+        self.assertIn('Editor crashed (critical error in editor.log, still running', error)
+        self.assertIn('without Automation report', error)
+        self.assertIn('editor.stderr| libc++abi: terminating', out)
+
+    def test_a_crashed_editor_that_exits_is_reported_by_its_code(self):
+        error, _ = self.run_editor(self.CRASH + 'time.sleep(1)\nsys.exit(1)\n')
+        self.assertIn('Editor exited with code 1', error)
+
+    def test_a_crash_while_writing_the_report_does_not_wait_for_the_rest_of_it(self):
+        started = time.monotonic()
+        error, _ = self.run_editor(self.CRASH + '(report / "index.json").write_text("{")\ntime.sleep(300)\n', timeout=200)
+        self.assertLess(time.monotonic() - started, 60)
+        self.assertIn('without a readable Automation report', error)
+
+    def test_a_crash_that_fails_the_last_e2e_check_is_reported_as_a_crash(self):
+        popen, out = suite.subprocess.Popen, io.StringIO()
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            binary = root / 'binary'
+            binary.touch()
+            logs = []
+
+            def start(command, *args, **options):
+                if str(command[0]) == str(root / suite.UE_EDITOR):
+                    options.pop('stdout').write(b'')
+                    logs.append(Path(next(a.split('=', 1)[1] for a in command if a.startswith('-abslog='))))
+                    (logs[0].parent / 'index.json').write_text('{}', encoding='utf-8')
+                elif str(command[0]) != str(binary):
+                    return popen(command, *args, **options)
+                return popen([sys.executable, '-c', 'import time; time.sleep(60)'], start_new_session=suite.NEW_SESSION)
+
+            def last_check_fails(*_, **__):
+                logs[0].write_text('LogMac: === Critical error: ===\n', encoding='utf-8')
+                return ['P/rql-query: connection lost']
+
+            with patch.object(suite.subprocess, 'Popen', start), patch.object(editor_watch, 'CRASH_GRACE', 1), \
+                    patch.object(editor_watch, 'sample_stacks') as sample, \
+                    patch.object(suite, 'check_report', return_value={}), patch.object(suite.smoke, 'wait_port', return_value=True), \
+                    patch.object(suite.smoke, 'mcp_initialize', return_value=(200, 's')), \
+                    patch.object(suite.smoke, 'mcp_list_tools', return_value=[]), \
+                    patch('run_extension_e2e.run', last_check_fails), \
+                    contextlib.redirect_stdout(out), self.assertRaises(suite.EditorFailure) as raised:
+                suite.automation(root, root / 'Host.uproject', [], 60, binary, binary, zen_dir=root / 'zen')
+        self.assertIn('Editor crashed', str(raised.exception))
+        self.assertIn('connection lost', str(raised.exception))
+        sample.assert_called_once()
+
+
+class CrashWatchTests(unittest.TestCase):
+    def test_every_desktop_platforms_header_is_a_crash_and_mentions_of_it_are_not(self):
+        header = '=== Critical error: ==='
+        for line in (f'[2026.12.27-23.34.24:270][941]LogMac: {header}', f'[2026.12.27-23.34.24:270][  1]LogCore: {header}',
+                     f'[2026.12.27-23.34.24:270][941]LogWindows: Error: {header}', f'LogHAL: {header}'):
+            self.assertRegex('LogInit: up\n' + line + '\n', editor_watch.CRITICAL_ERROR)
+        for line in (f'[2026.12.27-23.34.24:270][941]LogAutomationController: Display: Test Started. Name={{finds {header}}}',
+                     f'[2026.12.27-23.34.24:270][941]LogTemp: LogMac: {header}', header,
+                     '[2026.12.27-23.34.24:270][941]LogOutputDevice: Error: === Handled ensure: ==='):
+            self.assertNotRegex(line + '\n', editor_watch.CRITICAL_ERROR)
+
+    def test_a_line_written_in_two_pieces_is_found_and_the_grace_starts_then(self):
+        with tempfile.TemporaryDirectory() as temporary, patch.object(editor_watch, 'sample_stacks') as sample, \
+                contextlib.redirect_stdout(io.StringIO()):
+            log = Path(temporary) / 'editor.log'
+            watch = editor_watch.CrashWatch(1, log, Path(temporary) / 'stacks.txt')
+            self.assertFalse(watch.crashed())  # no log yet
+            with log.open('a', encoding='utf-8') as stream:
+                for text in ('LogInit: up\nLogMac: === Crit', 'ical error: ===\n'):
+                    sample.assert_not_called()
+                    stream.write(text)
+                    stream.flush()
+                    self.assertFalse(watch.crashed())
+            sample.assert_called_once()
+            with patch.object(editor_watch, 'CRASH_GRACE', 0):
+                self.assertTrue(watch.crashed())
+            sample.assert_called_once()
+
+    def test_a_failing_sample_does_not_fail_the_run(self):
+        out = io.StringIO()
+        with tempfile.TemporaryDirectory() as temporary, contextlib.redirect_stdout(out), \
+                patch.object(editor_watch.sys, 'platform', 'darwin'):
+            for error in (FileNotFoundError('sample'), subprocess.TimeoutExpired('sample', 30)):
+                with patch.object(editor_watch.subprocess, 'run', side_effect=error):
+                    editor_watch.sample_stacks(1, Path(temporary) / 'stacks.txt')
+        self.assertEqual(out.getvalue().count('No stacks of editor PID 1'), 2)
 
 
 class SlowStopTests(unittest.TestCase):

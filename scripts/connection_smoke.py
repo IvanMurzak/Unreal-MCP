@@ -55,7 +55,9 @@ import urllib.error
 import urllib.request
 import zipfile
 from pathlib import Path
+from typing import Callable
 
+from editor_watch import CRASH_GRACE, CRITICAL_ERROR, sample_stacks
 import ue_zen  # scripts/ (beside this file)
 
 DEFAULT_UE = Path(r"C:\Program Files\Epic Games\UE_5.7\Engine\Binaries\Win64\UnrealEditor-Cmd.exe")
@@ -72,6 +74,10 @@ MARK_NO_BINARY = "no sidecar binary resolved"
 MARK_BRIDGE_DOWNLOAD = "no bridge binary resolved; downloading"
 # Every downloader failure line starts "MCP bridge download" (never "downloaded", the success line) or "Cannot download".
 RE_BRIDGE_DOWNLOAD_FAILED = re.compile(r"\[Unreal-MCP\] (MCP bridge download(?!ed)|Cannot download the MCP bridge)")
+# Per request while waiting for the connection, so a dead editor is noticed between them. Over the server's own 15 s
+# tools/list limit, or a slow answer would be abandoned every time.
+MCP_WAIT_TIMEOUT = 20.0
+EDITOR_DIED = "the editor crashed or exited during the e2e battery"
 RE_FATAL = re.compile(r"Fatal error|Unhandled Exception|\[Callstack\]")
 
 
@@ -136,16 +142,16 @@ def mcp_post(url: str, token: str | None, payload: dict, session_id: str | None 
         return 0, session_id, []
 
 
-def mcp_initialize(url: str, token: str | None) -> tuple[int, str | None]:
+def mcp_initialize(url: str, token: str | None, timeout: float = 30.0) -> tuple[int, str | None]:
     status, sid, _ = mcp_post(url, token, {
         "jsonrpc": "2.0", "id": 1, "method": "initialize",
         "params": {"protocolVersion": MCP_PROTOCOL_VERSION, "capabilities": {},
-                   "clientInfo": {"name": "unreal-conn-smoke", "version": "0"}}})
+                   "clientInfo": {"name": "unreal-conn-smoke", "version": "0"}}}, timeout=timeout)
     return status, sid
 
 
-def mcp_list_tools(url: str, token: str | None, sid: str | None) -> list[str]:
-    _s, sid, msgs = mcp_post(url, token, {"jsonrpc": "2.0", "id": 2, "method": "tools/list"}, sid)
+def mcp_list_tools(url: str, token: str | None, sid: str | None, timeout: float = 30.0) -> list[str]:
+    _s, sid, msgs = mcp_post(url, token, {"jsonrpc": "2.0", "id": 2, "method": "tools/list"}, sid, timeout)
     names: list[str] = []
     for m in msgs:
         for t in (m.get("result", {}).get("tools") or []):
@@ -344,14 +350,19 @@ def write_record(path: Path, lines: list[dict], project: Path) -> None:
 
 def run_e2e(url: str, rest_base: str, token: str | None, nonce: str,
             battery: list[tuple[str, dict]] | None = None,
-            record: list[dict] | None = None) -> tuple[bool, str]:
-    """`battery` replaces SMOKE_BATTERY when given; `record`, when given, receives the raw dump lines."""
+            record: list[dict] | None = None, editor_died: Callable[[], bool] = lambda: False) -> tuple[bool, str]:
+    """`battery` replaces SMOKE_BATTERY when given; `record`, when given, receives the raw dump lines.
+    `editor_died` is asked before every wait: no answer comes from a dead editor, only one timeout after another."""
     status, sid = mcp_initialize(url, token)
     if status != 200 or not sid:
         return False, f"initialize failed (HTTP {status})"
+    if editor_died():
+        return False, EDITOR_DIED
     mcp_post(url, token, {"jsonrpc": "2.0", "method": "notifications/initialized"}, sid)
     tools: list[str] = []
     for _ in range(6):
+        if editor_died():
+            return False, EDITOR_DIED
         tools = mcp_list_tools(url, token, sid)
         if tools:
             break
@@ -373,6 +384,8 @@ def run_e2e(url: str, rest_base: str, token: str | None, nonce: str,
     for name, args in (battery if battery is not None else default_battery(nonce)):
         if name not in tools:
             continue
+        if editor_died():
+            return False, EDITOR_DIED
         ok, sid, text, raw = mcp_call_tool(url, token, sid, name, args, call_id)
         call_id += 1
         results.append((name, ok))
@@ -382,6 +395,8 @@ def run_e2e(url: str, rest_base: str, token: str | None, nonce: str,
 
     # The system-surface half of the round trip, over REST (the route the CLI + desktop app probe). The base
     # is passed in, not derived from `url`: cloud and custom mount the REST surfaces differently (see main).
+    if editor_died():
+        return False, EDITOR_DIED
     ping_ok, ping_detail = rest_system_ping(rest_base, token, nonce)
     results.append(("ping (system)", ping_ok))
     log(f"e2e: {'ping (system-tools)':<30} -> {'OK  ' if ping_ok else 'FAIL'}  {ping_detail[:60]}")
@@ -551,7 +566,10 @@ def scan_log(path: Path) -> dict:
     return {"plugin_loaded": MARK_PLUGIN_LOADED in text, "sidecar_spawned": MARK_SIDECAR_SPAWN in text,
             "no_binary": MARK_NO_BINARY in text and MARK_BRIDGE_DOWNLOAD not in text,
             "bridge_download_failed": MARK_BRIDGE_DOWNLOAD in text and bool(RE_BRIDGE_DOWNLOAD_FAILED.search(text)),
-            "fatal": bool(RE_FATAL.search(text))}
+            # "fatal" ends the wait for the connection; it also matches the callstack of a handled ensure, which an
+            # editor survives. "crashed" is only the engine's own crash header.
+            "crashed": bool(CRITICAL_ERROR.search(text)),
+            "fatal": bool(RE_FATAL.search(text) or CRITICAL_ERROR.search(text))}
 
 
 def main() -> int:
@@ -638,8 +656,13 @@ def main() -> int:
     cmd = [str(args.ue), str(project), "-nullrhi", "-nosplash", "-unattended", "-NoSound", f"-abslog={logpath}",
            *ue_zen.editor_args(args.zen_data_dir or project.parent / "DerivedDataCache" / "Zen")]
     log(f"launching headless editor -> log: {logpath.name}")
-    proc = subprocess.Popen(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
-                            cwd=str(project.parent), env=editor_env)
+    # Beside the editor log (CI uploads the folder): what the C / C++ runtime prints on an abort reaches no engine log.
+    outputpath, stackspath = logpath.with_suffix(".output.log"), logpath.with_suffix(".stacks.txt")
+    with open(outputpath, "wb") as output:
+        proc = subprocess.Popen(cmd, stdout=output, stderr=subprocess.STDOUT, cwd=str(project.parent), env=editor_env)
+
+    def editor_died() -> bool:
+        return proc.poll() is not None or bool(scan_log(logpath).get("crashed"))
 
     connect_result = "TIMEOUT"
     e2e_ok: bool | None = None
@@ -667,12 +690,12 @@ def main() -> int:
                 connect_result = "EDITOR_CRASH"; break
             elapsed = int(time.monotonic() - start)
             if args.mode == "cloud":
-                status, _sid = mcp_initialize(mcp_url, token)
+                status, _sid = mcp_initialize(mcp_url, token, MCP_WAIT_TIMEOUT)
                 log(f"t+{elapsed:>3}s  /mcp init -> HTTP {status}  [sidecar={marks.get('sidecar_spawned')}]")
                 connected = status == 200
             else:
-                status, sid = mcp_initialize(mcp_url, token)
-                tools = mcp_list_tools(mcp_url, token, sid) if status == 200 else []
+                status, sid = mcp_initialize(mcp_url, token, MCP_WAIT_TIMEOUT)
+                tools = mcp_list_tools(mcp_url, token, sid, MCP_WAIT_TIMEOUT) if status == 200 else []
                 log(f"t+{elapsed:>3}s  /mcp init={status} tools={len(tools)}  [sidecar={marks.get('sidecar_spawned')}]")
                 connected = len(tools) > 0
             if connected:
@@ -682,7 +705,7 @@ def main() -> int:
             log("connection up — running e2e tool battery...")
             record_lines: list[dict] | None = [record_meta(args.ue)] if args.record_out is not None else None
             e2e_ok, e2e_detail = run_e2e(mcp_url, rest_base, token, nonce=f"conn-smoke-{int(start)}",
-                                         battery=battery, record=record_lines)
+                                         battery=battery, record=record_lines, editor_died=editor_died)
             if record_lines is not None:
                 if any(line.get("kind") == "tool" for line in record_lines):
                     try:
@@ -694,6 +717,13 @@ def main() -> int:
                     log("chain-record: FAILED — tools/list returned no entries to record")
     finally:
         marks = scan_log(logpath) or marks
+        if proc.poll() is None and (marks.get("crashed") or connect_result == "TIMEOUT"):
+            sample_stacks(proc.pid, stackspath)
+            if marks.get("crashed"):
+                try:
+                    proc.wait(timeout=CRASH_GRACE)  # let it finish its crash output
+                except subprocess.TimeoutExpired:
+                    log(f"the crashed editor is still running {CRASH_GRACE} s later")
         if not args.keep_editor and proc.poll() is None:
             log("tearing down editor (kill tree)...")
             kill_tree(proc.pid)
@@ -715,6 +745,7 @@ def main() -> int:
     if not overall:
         print(f"  markers: {marks}")
         print(f"  --- editor log tail ({logpath.name}) ---\n{tail(logpath, 25)}")
+        print(f"  --- editor stdout/stderr tail ({outputpath.name}) ---\n{tail(outputpath, 25)}")
         bridge_log = project.parent / "Saved" / "Logs" / "UnrealMcpBridge.log"
         if bridge_log.is_file():
             print(f"  --- sidecar log tail ({bridge_log.name}) ---\n{tail(bridge_log, 25)}")

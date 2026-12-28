@@ -3,6 +3,7 @@ import io
 import json
 from pathlib import Path
 import subprocess
+import sys
 import tempfile
 import unittest
 from unittest.mock import patch
@@ -679,17 +680,16 @@ class RunnerTests(unittest.TestCase):
         """Run plugin 'P' with the given checks against a fake CLI returning (code, text) per call."""
         calls = []
 
-        def fake_run(args, **kwargs):
+        def fake_cli(args, *_):
             calls.append(args)
-            code, text = outputs[len(calls) - 1]
-            return subprocess.CompletedProcess(args, code, stdout=text)
+            return outputs[len(calls) - 1]
 
         with tempfile.TemporaryDirectory() as temporary:
             folder = Path(temporary) / 'extensions/P/Tests/e2e/tools'
             folder.mkdir(parents=True)
             for index, check in enumerate(checks):
                 (folder / f'c{index}.e2e.json').write_text(json.dumps(check), encoding='utf-8')
-            with patch.object(e2e, 'ROOT', Path(temporary)), patch.object(e2e.subprocess, 'run', fake_run), \
+            with patch.object(e2e, 'ROOT', Path(temporary)), patch.object(e2e, 'run_cli', fake_cli), \
                     redirect_stdout(io.StringIO()):
                 failures = e2e.run('/proj', 'http://localhost:1', ['P'])
         return failures, calls
@@ -738,6 +738,29 @@ class RunnerTests(unittest.TestCase):
         failures, calls = self.run_with([self.CHECK, self.CHECK], [(1, 'ERROR: boom'), (0, json.dumps(COUNT))])
         self.assertEqual(len(calls), 2)
         self.assertEqual(len(failures), 1)
+
+    def test_a_real_call_returns_its_exit_code_and_both_streams(self):
+        script = 'import sys; print("out", flush=True); print("err", file=sys.stderr); sys.exit(4)'
+        code, output = e2e.run_cli([sys.executable, '-c', script], None, 60, lambda: None)
+        self.assertEqual((code, output.split()), (4, ['out', 'err']))
+
+    def test_a_hung_call_ends_at_its_timeout(self):
+        with self.assertRaises(subprocess.TimeoutExpired):
+            e2e.run_cli([sys.executable, '-c', 'import time; time.sleep(60)'], None, 1, lambda: None)
+
+    def test_a_dead_editor_ends_the_run_during_a_call(self):
+        class Dead(RuntimeError):
+            pass
+
+        looks = []
+
+        def watch():
+            looks.append(1)
+            if len(looks) == 2:
+                raise Dead
+
+        with self.assertRaises(Dead):
+            e2e.run_cli([sys.executable, '-c', 'import time; time.sleep(60)'], None, 60, watch)
 
 
 if __name__ == '__main__':

@@ -71,7 +71,12 @@ fails. The runner records editor PID/launch count and stops its own editor/serve
 `finally`, including failures; one that has not ended 180 s after its kill is a `WARNING` in the log, not a
 failure. Per-profile logs, Automation reports and `suite-result.json` remain for
 review. When the editor phase fails, the job log itself gets the editor's state (exit code, or still
-running) and the last 100 lines of `editor.log`: chain runs upload no report. Headless NullRHI coverage does not replace rendering checks. One shared process cannot prove
+running), the last 100 lines of `editor.log` and the last 30 of its stderr: chain runs upload no report.
+A crashed editor can hang instead of exiting, so the suite also watches `editor.log` for the engine's
+`=== Critical error: ===` and fails 20 s after it. The report folder then holds `editor.stdout.log`,
+`editor.stderr.log` (e.g. an `abort()` message of libmalloc or libc++, which reaches no engine log) and, on macOS,
+`editor.stacks.txt`: `/usr/bin/sample` of all threads of an editor that crashed or timed out. `connection_smoke.py`
+does the same beside its editor log. Headless NullRHI coverage does not replace rendering checks. One shared process cannot prove
 runtime startup in the absence of every other plugin; isolated compilation proves build independence.
 
 ## Independent versions and packages
