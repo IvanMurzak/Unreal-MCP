@@ -19,6 +19,7 @@ import textwrap
 import time
 
 import connection_smoke as smoke
+from editor_watch import CRASH_GRACE, CrashWatch, sample_stacks
 from extension_release import components as extensions, supports_engine
 from ue_machine_lock import machine_lock
 import ubt_conflict
@@ -37,6 +38,8 @@ else:
 # POSIX: owned processes lead their own process group, so kill_owned can stop the whole tree.
 NEW_SESSION = os.name != "nt"
 LOG_TAIL = 100  # editor.log lines a failed run prints
+STDERR_TAIL = 30  # and lines of the editor's stderr
+MCP_TIMEOUT = 10  # seconds per MCP request while waiting for the connection, so a dead editor is noticed between them
 STOP_SECONDS = 180  # how long a killed process may take to end: over 30 s on a Windows runner at 100% CPU
 
 
@@ -257,6 +260,16 @@ def kill_owned(process: subprocess.Popen) -> None:
               "going on without it (it may still hold its files)", flush=True)
 
 
+class EditorFailure(RuntimeError):
+    """The editor exited, crashed or ran out of time before the suite was done."""
+
+
+def print_tail(name: str, path: Path, count: int) -> None:
+    """Print a log's last lines, prefixed. The runner must not read one as a workflow command: `::x::` counts only at
+    the line start (hence the prefix), `##[x]` anywhere."""
+    print(textwrap.indent(smoke.tail(path, count).replace("##[", "## ["), f"{name}| ", lambda _: True), flush=True)
+
+
 def editor_state(editor: subprocess.Popen) -> str:
     """'still running', or the exit code with its meaning: a POSIX signal, or the hex NTSTATUS of a Windows crash."""
     code = editor.poll()
@@ -302,17 +315,23 @@ def automation(engine: Path, project: Path, selected: list[str], timeout: int,
                "-ExecCmds=Automation RunTests Group:UnrealMcpSuite", f"-ReportExportPath={report}",
                f"-abslog={report / 'editor.log'}", *ue_zen.editor_args(zen_dir)]
     editor = None
+    # What the C / C++ runtime prints when it aborts (libmalloc, libc++) reaches no engine log.
+    stdout, stderr = report / "editor.stdout.log", report / "editor.stderr.log"
+    stacks = report / "editor.stacks.txt"
     try:
-        editor = subprocess.Popen(command, env=env, cwd=project.parent, stdout=subprocess.DEVNULL, stderr=subprocess.STDOUT,
-                                  start_new_session=NEW_SESSION)
+        with stdout.open("wb") as out, stderr.open("wb") as err:
+            editor = subprocess.Popen(command, env=env, cwd=project.parent, stdout=out, stderr=err, start_new_session=NEW_SESSION)
         print(f"Started ONE owned editor PID {editor.pid}; report {report}", flush=True)
         deadline = time.monotonic() + timeout
+        crash = CrashWatch(editor.pid, report / "editor.log", stacks)
 
         def check_waiting(stage: str) -> None:
             if editor.poll() is not None:
-                raise ValueError(f"Editor {editor_state(editor)} {stage}")
+                raise EditorFailure(f"Editor {editor_state(editor)} {stage}")
+            if crash.crashed():
+                raise EditorFailure(f"Editor crashed (critical error in editor.log, {editor_state(editor)} {CRASH_GRACE} s later) {stage}")
             if time.monotonic() > deadline:
-                raise ValueError(f"Editor timed out after {timeout} s {stage}")
+                raise EditorFailure(f"Editor timed out after {timeout} s {stage}")
 
         while not (report / "index.json").exists():
             check_waiting(f"without Automation report: {report}")
@@ -321,9 +340,8 @@ def automation(engine: Path, project: Path, selected: list[str], timeout: int,
             try:
                 result = check_report(report / "index.json", selected)
                 break
-            except (json.JSONDecodeError, PermissionError):
-                if time.monotonic() > deadline:
-                    raise
+            except (json.JSONDecodeError, PermissionError) as error:
+                check_waiting(f"without a readable Automation report ({error}): {report}")
                 time.sleep(0.1)
         if server:
             # Reuse this SAME editor, server and sidecar for every preserved E2E check.
@@ -331,8 +349,8 @@ def automation(engine: Path, project: Path, selected: list[str], timeout: int,
             while True:
                 check_waiting("before the MCP connection for E2E")
                 try:
-                    status, sid = smoke.mcp_initialize(url + "/mcp", None)
-                    tools = smoke.mcp_list_tools(url + "/mcp", None, sid) if status == 200 else []
+                    status, sid = smoke.mcp_initialize(url + "/mcp", None, MCP_TIMEOUT)
+                    tools = smoke.mcp_list_tools(url + "/mcp", None, sid, MCP_TIMEOUT) if status == 200 else []
                     expected = {t["name"] for n in selected for t in json.loads((extensions()[n] / "extension.json").read_text())["tools"]}
                     if expected.issubset(tools):
                         break
@@ -340,20 +358,22 @@ def automation(engine: Path, project: Path, selected: list[str], timeout: int,
                     pass
                 time.sleep(1)
             from run_extension_e2e import run as run_e2e
-            failures = run_e2e(project.parent, url, selected, env=env, timeout=max(1, deadline - time.monotonic()))
+            failures = run_e2e(project.parent, url, selected, env=env, timeout=max(1, deadline - time.monotonic()),
+                               watch=lambda: check_waiting("during the extension E2E"))
             if failures:
                 raise ValueError("Extension E2E failed:\n" + "\n".join(failures))
             result["e2e"] = "passed"
         result.update(editorLaunches=1, editorPid=editor.pid, report=str(report))
         return result
-    except Exception:
-        # The job log is all a chain run keeps (it uploads no report folder). The runner must not read
-        # a log line as a workflow command: `::x::` counts only at the line start (the prefix), `##[x]` anywhere.
+    except Exception as error:
+        # The job log is all a chain run keeps (it uploads no report folder).
         if editor:
-            log = smoke.tail(report / "editor.log", LOG_TAIL).replace("##[", "## [")
-            print(f"Editor PID {editor.pid} {editor_state(editor)}; last {LOG_TAIL} lines of {report / 'editor.log'}:",
-                  textwrap.indent(log, "editor.log| ", lambda _: True),
-                  sep="\n", flush=True)
+            if isinstance(error, EditorFailure) and editor.poll() is None:
+                sample_stacks(editor.pid, stacks)
+            print(f"Editor PID {editor.pid} {editor_state(editor)}; last {LOG_TAIL} lines of {report / 'editor.log'}:", flush=True)
+            print_tail("editor.log", report / "editor.log", LOG_TAIL)
+            print(f"Last {STDERR_TAIL} lines of {stderr}:", flush=True)
+            print_tail("editor.stderr", stderr, STDERR_TAIL)
         raise
     finally:
         if editor:

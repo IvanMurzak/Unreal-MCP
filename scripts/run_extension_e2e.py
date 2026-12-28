@@ -28,6 +28,7 @@ import re
 import subprocess
 import sys
 import time
+from typing import Callable
 
 ROOT = Path(__file__).resolve().parents[1]
 CLI = ROOT / "cli/dist/index.js"
@@ -92,9 +93,32 @@ def evaluate(check: dict, code: int, text: str) -> None:
             raise ValueError(f"expected {check['description']}; got: {serialized}")
 
 
+def run_cli(args: list[str], env: dict | None, timeout: float | None, watch: Callable[[], None]) -> tuple[int, str]:
+    """(exit code, combined output) of one CLI call. watch() is called every second and may raise to abandon it."""
+    deadline = None if timeout is None else time.monotonic() + timeout
+    with subprocess.Popen(args, env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                          encoding="utf-8", errors="replace") as process:
+        try:
+            while True:
+                watch()
+                try:
+                    output = process.communicate(timeout=1)[0]
+                    return process.returncode, output
+                except subprocess.TimeoutExpired:
+                    if deadline is not None and time.monotonic() > deadline:
+                        raise subprocess.TimeoutExpired(args, timeout) from None
+        except BaseException:
+            process.kill()
+            raise
+
+
 def run(project_dir: Path | str, url: str, plugins: list[str], env: dict | None = None,
-        timeout: float | None = None) -> list[str]:
-    """Run every check of every plugin; prints PASS/FAIL lines and returns the failures (empty = all passed)."""
+        timeout: float | None = None, watch: Callable[[], None] = lambda: None) -> list[str]:
+    """Run every check of every plugin; prints PASS/FAIL lines and returns the failures (empty = all passed).
+
+    watch() runs before and during every CLI call; what it raises (the editor died) ends the run at once, so it
+    must not be an OSError, ValueError or TimeoutExpired: those are one check's failure.
+    """
     deadline = None if timeout is None else time.monotonic() + timeout
     failures: list[str] = []
     for plugin in plugins:
@@ -113,9 +137,8 @@ def run(project_dir: Path | str, url: str, plugins: list[str], env: dict | None 
                 if "input" in check:
                     args += ["--input", serialize(check["input"])]
                 remaining = None if deadline is None else max(1.0, deadline - time.monotonic())
-                completed = subprocess.run(args, env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
-                                           encoding="utf-8", errors="replace", timeout=remaining)
-                evaluate(check, completed.returncode, completed.stdout.strip())
+                code, output = run_cli(args, env, remaining, watch)
+                evaluate(check, code, output.strip())
                 print(f"PASS {name}", flush=True)
             except (OSError, ValueError, subprocess.TimeoutExpired) as error:
                 failures.append(f"{name}: {error}")

@@ -555,6 +555,16 @@ class ConnectionSmokeLogTests(unittest.TestCase):
         self.assertFalse(marks["no_binary"])
         self.assertFalse(marks["bridge_download_failed"])
 
+    def test_a_critical_error_without_a_fatal_error_line_is_a_crash(self):
+        self.assertTrue(self.scan("[2026.12.27-23.34.24:270][941]LogMac: === Critical error: ===", "SIGABRT: abort() called")["fatal"])
+        self.assertFalse(self.scan("[2026.12.27-23.34.24:270][941]LogMac: Display: ready")["fatal"])
+
+    def test_a_dead_editor_ends_the_battery(self):
+        smoke = load("connection_smoke", ROOT / "scripts/connection_smoke.py")
+        with mock.patch.object(smoke, "mcp_post", return_value=(200, "sid", [])), \
+                mock.patch.object(smoke.time, "sleep", side_effect=AssertionError("waited for a dead editor")):
+            self.assertEqual(smoke.run_e2e("http://x/mcp", "http://x", None, "n", editor_died=lambda: True), (False, smoke.EDITOR_DIED))
+
     def test_the_success_line_is_not_a_failure(self):
         ok = "LogUnrealMcp: [Unreal-MCP] MCP bridge downloaded and verified: C:/cache/unreal-mcp-bridge.exe"
         self.assertFalse(self.scan(self.NO_BINARY, self.DOWNLOADING, ok)["bridge_download_failed"])
