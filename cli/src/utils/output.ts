@@ -8,6 +8,7 @@
 import { Option } from 'commander';
 import { CommandOutput as ContractOutput, OUTPUT_FORMATS, type EnvelopeError as ContractEnvelopeError } from '@baizor/gamedev-cli-core';
 import { ExitCode, UsageError, type ExitCodeValue } from './exit-codes.js';
+import { LEGAL_REFUSAL } from './legal-refusal.js';
 import * as ui from './ui.js';
 
 export { OUTPUT_FORMATS, formatFromArgv, isMachineFormat } from '@baizor/gamedev-cli-core';
@@ -28,6 +29,7 @@ export type ErrorCode =
   | 'NOT_FOUND'
   | 'INTERRUPTED'
   | 'NOT_AUTHENTICATED'
+  | 'LEGAL_ACCEPTANCE_REQUIRED'
   | 'ERROR';
 
 /** One envelope error (`{code, message, httpStatus?}`): the shared contract's, with this CLI's codes. */
@@ -53,6 +55,8 @@ export const FAILURE = {
   noTestsRan: { exit: ExitCode.CommandFailed, code: 'NO_TESTS_RAN' },
   /** Cloud mode with a sign-in that cannot be used (never switched to a local server). */
   notAuthenticated: { exit: ExitCode.CommandFailed, code: 'NOT_AUTHENTICATED' },
+  /** The account must accept the new Terms first: no sign-in, retry or other editor lifts it. */
+  legalAcceptanceRequired: { exit: LEGAL_REFUSAL.exitCode, code: LEGAL_REFUSAL.code },
   /** Ctrl+C / SIGTERM: not a verdict. */
   interrupted: { exit: ExitCode.Error, code: 'INTERRUPTED' },
   unreachable: { exit: ExitCode.Unreachable, code: 'UNREACHABLE' },

@@ -6,7 +6,7 @@ import { isUnrealProjectDir } from '../utils/project.js';
 import * as ui from '../utils/ui.js';
 
 export const waitForReadyCommand = new Command('wait-for-ready')
-  .description('Block until the project\'s editor answers a ping through its MCP server (exit 14 on timeout, 7 when the project\'s editor cannot start its Zen server)')
+  .description('Block until the project\'s editor answers a ping through its MCP server (exit 14 on timeout, 4 at once when the account must accept the new Terms first, 7 when the project\'s editor cannot start its Zen server)')
   .option('-p, --path <dir>', 'Unreal project directory (defaults to cwd)')
   .option('--url <url>', 'Explicit MCP server URL override')
   .option('--token <token>', 'Bearer token override')
@@ -37,6 +37,13 @@ export const waitForReadyCommand = new Command('wait-for-ready')
       spinner?.error(result.lastReason);
       out.record(FAILURE.unreachable.code, result.lastReason);
       out.finish(FAILURE.unreachable.exit, { ...failed, zenPortConflict: result.zenPortConflict });
+      return;
+    }
+    if (result.kind === 'failure' && result.server?.state === 'legal-acceptance-required') {
+      const { code, exit } = FAILURE.legalAcceptanceRequired;
+      spinner?.error(result.error.message);
+      out.record(code, result.error.message, result.server.httpStatus);
+      out.finish(exit, failed);
       return;
     }
     if (result.kind === 'failure' && result.invalidInput) {

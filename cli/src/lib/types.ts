@@ -688,13 +688,14 @@ export interface AutoInstallEngineResult {
  * - `ready`: the editor answered through the server, tools can be called;
  * - `no-editor`: the server is fine, no Unreal Editor is connected to it;
  * - `sign-in-refused`: HTTP 401 / 403;
+ * - `legal-acceptance-required`: the account must accept the new Terms first (a 451 that says so);
  * - `server-error`: any other answer that is no ping result (a busy server, a proxy, a wrong URL);
  * - `unreachable`: no answer.
  */
-export type McpServerState = 'ready' | 'no-editor' | 'sign-in-refused' | 'server-error' | 'unreachable';
+export type McpServerState = 'ready' | 'no-editor' | 'sign-in-refused' | 'legal-acceptance-required' | 'server-error' | 'unreachable';
 
 /** The error code of each {@link McpServerState} but `ready`. */
-export type McpServerErrorCode = 'NO_EDITOR_CONNECTED' | 'NOT_AUTHENTICATED' | 'SERVER_ERROR' | 'UNREACHABLE';
+export type McpServerErrorCode = 'NO_EDITOR_CONNECTED' | 'NOT_AUTHENTICATED' | 'LEGAL_ACCEPTANCE_REQUIRED' | 'SERVER_ERROR' | 'UNREACHABLE';
 
 export interface McpServerStatus {
   url: string;
@@ -758,7 +759,7 @@ export interface WaitForReadyFailure {
   attempts: number;
   /** Short cause of the last failed ping (`HTTP 503`); {@link server} says what it means. */
   lastReason: string;
-  /** On a timeout its message ends with {@link server}'s advice. */
+  /** On a timeout its message ends with {@link server}'s advice; new Terms to accept end the wait at once with the server's text. */
   error: Error;
   /** The wait never began: an input is unusable (a token HTTP cannot carry), so trying again does not help. */
   invalidInput?: true;

@@ -29,6 +29,7 @@ const PONG = '{"status":"success","structured":{"result":"pong"}}';
 export class Fake {
   got: string[] = [];
   accepts: string | undefined;
+  refusal: [status: number, body: string] = [401, '{"error":"invalid_token"}'];
   url = '';
   readonly server = http.createServer((req, res) => {
     req.resume();
@@ -36,8 +37,8 @@ export class Fake {
       const token = req.headers.authorization?.replace('Bearer ', '') ?? 'none';
       this.got.push(token);
       const ok = this.accepts === 'any' || token === this.accepts;
-      res.writeHead(ok ? 200 : 401);
-      res.end(ok ? PONG : '{"error":"invalid_token"}');
+      res.writeHead(ok ? 200 : this.refusal[0]);
+      res.end(ok ? PONG : this.refusal[1]);
     });
   });
 

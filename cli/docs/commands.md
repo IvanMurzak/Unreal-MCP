@@ -40,6 +40,7 @@ Shared with `unity-mcp-cli` and `godot-cli` (`unreal-mcp-cli commands` prints th
 | 0 | Success |
 | 1 | Generic or unclassified error |
 | 2 | Usage error: bad flag or argument, an unknown tool or no project at the path (`NOT_FOUND`) (`--help` / `--version` exit 0). `update --check` keeps its own 2 = outdated |
+| 4 | The account must accept the new Terms first (HTTP 451); nothing ran, the message has the link |
 | 6 | The command ran and failed (tool error, compilation errors, test run without a verdict, project open, refused credentials) |
 | 7 | The editor or MCP server could not be started or reached |
 | 8 | The test run completed with failing tests |
@@ -47,21 +48,22 @@ Shared with `unity-mcp-cli` and `godot-cli` (`unreal-mcp-cli commands` prints th
 | 17 | Busy: the server answered 503 / 429 (or another CLI holds the editor startup lock) |
 | 18 | The editor is blocked by a modal dialog |
 
-`--format text|json|ndjson` (default `text`) on `run-tool`, `run-system-tool`, `exec`, `status`, `wait-for-ready`, `compile`, `test` and `commands`. `json`: stdout carries exactly one envelope `{"success","command","data","errors":[{"code","message","httpStatus"}],"warnings"}`; `ndjson`: progress lines `{"type":"progress",...}` on stderr and the envelope as one line on stdout. In both, logs go to stderr. Error codes: `USAGE`, `TOOL_FAILED`, `UNREACHABLE`, `TIMEOUT`, `BUSY`, `AWAITING_INPUT`, `TESTS_FAILED`, `NO_TESTS_RAN`, `TEST_RUN_ERROR`, `COMPILATION_FAILED`, `PROJECT_OPEN`, `NOT_FOUND`, `NOT_AUTHENTICATED`, `INTERRUPTED`, `ERROR`.
+`--format text|json|ndjson` (default `text`) on `run-tool`, `run-system-tool`, `exec`, `status`, `wait-for-ready`, `compile`, `test` and `commands`. `json`: stdout carries exactly one envelope `{"success","command","data","errors":[{"code","message","httpStatus"}],"warnings"}`; `ndjson`: progress lines `{"type":"progress",...}` on stderr and the envelope as one line on stdout. In both, logs go to stderr. Error codes: `USAGE`, `TOOL_FAILED`, `UNREACHABLE`, `TIMEOUT`, `BUSY`, `AWAITING_INPUT`, `TESTS_FAILED`, `NO_TESTS_RAN`, `TEST_RUN_ERROR`, `COMPILATION_FAILED`, `PROJECT_OPEN`, `NOT_FOUND`, `NOT_AUTHENTICATED`, `LEGAL_ACCEPTANCE_REQUIRED`, `INTERRUPTED`, `ERROR`.
 
 ### MCP server states
 
-`status` and a `wait-for-ready` that timed out describe the MCP server in `data.server`: `{url, reachable, state, reason, httpStatus, code, message}`. `reachable` there says that the **server** answered; `message` says what to do. The states are the same in all three engine CLIs.
+`status` and a `wait-for-ready` that failed describe the MCP server in `data.server`: `{url, reachable, state, reason, httpStatus, code, message}`. `reachable` there says that the **server** answered; `message` says what to do. The states are the same in all three engine CLIs.
 
 | `state` | Meaning | `reachable` | `code` |
 |---|---|---|---|
 | `ready` | The editor answered: tools can be called | `true` | — |
 | `no-editor` | The server is fine, no Unreal Editor is connected to it: open the project, or check the AI Game Developer window | `true` | `NO_EDITOR_CONNECTED` |
 | `sign-in-refused` | HTTP 401 / 403: sign in with `login`, or check the token (`message` names a [token that was left out](#which-token-goes-to-which-server)) | `true` | `NOT_AUTHENTICATED` |
+| `legal-acceptance-required` | HTTP 451: the account must accept the new Terms first; `message` has the link. `wait-for-ready` ends at once (exit 4) | `true` | `LEGAL_ACCEPTANCE_REQUIRED` |
 | `server-error` | Any other answer that is no ping result: a busy server, a proxy, a URL that is not the MCP server (also when it answers 200) | `true` | `SERVER_ERROR` |
 | `unreachable` | No answer: connection refused, timed out, unknown host | `false` | `UNREACHABLE` |
 
-The older top-level fields of `status` keep their meaning: `data.reachable` is true only when the **editor** answered (`state` is `ready`), and `data.probeReason` is the short cause. `data.server` is absent when the server was not asked (`--no-probe`, no connection, a token HTTP cannot carry: `probeReason` says so). Unlike `unity-mcp-cli status` and `godot-cli status`, which exit 7 or 6 in these states, `unreal-mcp-cli status` exits 0: read `data.server.state`, or use `wait-for-ready`.
+The older top-level fields of `status` keep their meaning: `data.reachable` is true only when the **editor** answered (`state` is `ready`), and `data.probeReason` is the short cause. `data.server` is absent when the server was not asked (`--no-probe`, no connection, a token HTTP cannot carry: `probeReason` says so). Unlike `unity-mcp-cli status` and `godot-cli status`, which exit 4, 6 or 7 in these states, `unreal-mcp-cli status` exits 0: read `data.server.state`, or use `wait-for-ready`.
 
 **A tool call that did not succeed** (`run-tool`, `run-system-tool`, `exec`, `rql`, `tools`) maps to the same exit code and error code in all three CLIs (the table lives in `@baizor/gamedev-cli-core`; `commands --format json` lists it as `errorCodes`). When the MCP server answered, its HTTP status decides, and the envelope error carries it: `errors[{code, message, httpStatus}]`.
 
@@ -70,6 +72,7 @@ The older top-level fields of `status` keep their meaning: `data.reachable` is t
 | Bad arguments: a bad flag, tool arguments the CLI or the server rejected (any 4xx not listed here) | 400 (a 422 `[invalid_params]`) | `2` | `USAGE` |
 | No tool by that name (list them with `tools`), or no project at the path | 404 | `2` | `NOT_FOUND` |
 | No usable credentials, or the server refused them: sign in with `login` | 401, 403 | `6` | `NOT_AUTHENTICATED` |
+| The account must accept the new Terms first: open the link in the message (a retry or a new sign-in does not help) | 451 | `4` | `LEGAL_ACCEPTANCE_REQUIRED` |
 | The tool ran and reported an error (`status: "error"`, any 5xx not listed here) | 409, 422, 500 | `6` | `TOOL_FAILED` |
 | The project's code did not build, so no editor was started | — | `6` | `COMPILATION_FAILED` |
 | Connection refused or reset, no engine plugin connected to the server, plugin lost after the call was sent | 502 | `7` | `UNREACHABLE` |

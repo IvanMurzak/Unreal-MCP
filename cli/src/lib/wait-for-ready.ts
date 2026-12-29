@@ -87,6 +87,9 @@ export async function waitForReady(opts: WaitForReadyOptions = {}): Promise<Wait
       lastReason = probe.reason;
       server = describeServer(probe, { ...conn, projectDir: opts.projectDir });
     }
+    if (probe.state === 'legal-acceptance-required') { // Waiting does not lift it.
+      return { kind: 'failure', success: false, url, elapsedMs: now() - start, attempts, lastReason, error: new Error(server.message), server };
+    }
     const zenPortConflict = zenConflict();
     const zenConfirmed = zenPortConflict !== undefined && zenSeen;
     zenSeen = zenPortConflict !== undefined;
