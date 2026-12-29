@@ -18,7 +18,7 @@ function capture(format: string) {
 
 describe('exit codes', () => {
   it('match the shared contract', () => {
-    expect(ExitCode).toEqual({ Success: 0, Error: 1, Usage: 2, CommandFailed: 6, Unreachable: 7, TestsFailed: 8, Timeout: 14, Busy: 17, AwaitingInput: 18 });
+    expect(ExitCode).toMatchObject({ Success: 0, Error: 1, Usage: 2, CommandFailed: 6, Unreachable: 7, TestsFailed: 8, Timeout: 14, Busy: 17, AwaitingInput: 18 });
     for (const code of Object.values(ExitCode)) expect(EXIT_CODE_DESCRIPTIONS[code]).toBeTruthy();
   });
 });

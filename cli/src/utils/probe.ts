@@ -21,6 +21,7 @@ import * as path from 'path';
 import { DEFAULT_CLOUD_AS_ROOT, type CloudSignIn } from './cloud-sign-in.js';
 import type { ResolvedConnection } from './config.js';
 import { fetchWithTimeout } from './http.js';
+import { LEGAL_REFUSAL, isLegalRefusal } from './legal-refusal.js';
 import { isAbsoluteLoopbackHost } from './port.js';
 import type { McpServerErrorCode, McpServerState, McpServerStatus } from '../lib/types.js';
 
@@ -91,7 +92,7 @@ export function tokenProblem(token: string | undefined): string | undefined {
  * Only a server that answered, but not the ping, is asked on the other route. A pre-§2.4 plugin's server answers the
  * system route with a tool error (404 / 500 `not found` / `null result`). It says `no engine plugin is connected` only
  * when no plugin is connected at all, and both routes share one sign-in check, so for `no-editor` and
- * `sign-in-refused` the legacy route cannot do better. A server that cannot be reached, or stalls, is not asked twice.
+ * `sign-in-refused` (and new Terms to accept) the legacy route cannot do better. A server that cannot be reached, or stalls, is not asked twice.
  */
 export async function probePing(baseUrl: string, opts: ProbeOptions = {}): Promise<ProbeResult> {
   const timeoutMs = typeof opts.timeoutMs === 'number' && opts.timeoutMs > 0 ? opts.timeoutMs : DEFAULT_PROBE_TIMEOUT_MS;
@@ -174,7 +175,10 @@ function httpFailure(baseUrl: string, httpStatus: number, data: unknown): ProbeF
   // By the server's text, not the status: a proxy or an overloaded server also answers 503. The shared contract knows
   // the texts of every server version; it calls each 502 UNREACHABLE too, so the text is classified as a 503.
   const noEditor = httpStatus !== 422 && classifyHttpFailure(503, serverText).code === 'UNREACHABLE';
-  const state = noEditor ? 'no-editor' : httpStatus === 401 || httpStatus === 403 ? 'sign-in-refused' : 'server-error';
+  const state = noEditor ? 'no-editor'
+    : httpStatus === 401 || httpStatus === 403 ? 'sign-in-refused'
+    : isLegalRefusal(httpStatus, serverText) ? 'legal-acceptance-required'
+    : 'server-error';
   return { ok: false, baseUrl, state, reason: `HTTP ${httpStatus}`, httpStatus, ...(serverText ? { serverText } : {}) };
 }
 
@@ -196,6 +200,7 @@ function classifyError(err: unknown): string {
 const CODE_OF: Record<ProbeFailure['state'], McpServerErrorCode> = {
   'no-editor': 'NO_EDITOR_CONNECTED',
   'sign-in-refused': 'NOT_AUTHENTICATED',
+  'legal-acceptance-required': LEGAL_REFUSAL.code,
   'server-error': 'SERVER_ERROR',
   unreachable: 'UNREACHABLE',
 };
@@ -226,6 +231,8 @@ export function serverStateText({ state, reason }: Pick<McpServerStatus, 'state'
       return 'running, no Unreal Editor connected';
     case 'sign-in-refused':
       return `running, sign-in refused (${reason})`;
+    case 'legal-acceptance-required':
+      return `running, new Terms to accept (${reason})`;
     case 'server-error':
       return `answered with an error (${reason})`;
     case 'unreachable':
@@ -252,6 +259,9 @@ function failureMessage(failure: ProbeFailure, conn: AskedConnection): string {
     case 'sign-in-refused':
       return `The MCP server at ${url} is running, but it refused the sign-in (${answer}). `
         + signInAdvice(conn);
+    case 'legal-acceptance-required':
+      // The server's whole text: it has the link.
+      return failure.serverText ?? reason;
     case 'server-error':
       return `The server at ${url} answered with an error (${answer}). `
         + (httpStatus >= 500 || httpStatus === 408 || httpStatus === 429 || probeTimedOut(failure)
