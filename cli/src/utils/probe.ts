@@ -92,7 +92,8 @@ export function tokenProblem(token: string | undefined): string | undefined {
  * Only a server that answered, but not the ping, is asked on the other route. A pre-§2.4 plugin's server answers the
  * system route with a tool error (404 / 500 `not found` / `null result`). It says `no engine plugin is connected` only
  * when no plugin is connected at all, and both routes share one sign-in check, so for `no-editor` and
- * `sign-in-refused` (and new Terms to accept) the legacy route cannot do better. A server that cannot be reached, or stalls, is not asked twice.
+ * `sign-in-refused` (and new Terms to accept) the legacy route cannot do better. A server that cannot be reached, or
+ * stalls, is not asked twice.
  */
 export async function probePing(baseUrl: string, opts: ProbeOptions = {}): Promise<ProbeResult> {
   const timeoutMs = typeof opts.timeoutMs === 'number' && opts.timeoutMs > 0 ? opts.timeoutMs : DEFAULT_PROBE_TIMEOUT_MS;
