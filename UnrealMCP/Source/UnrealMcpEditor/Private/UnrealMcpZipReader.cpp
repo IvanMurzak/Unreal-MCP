@@ -57,7 +57,7 @@ FUnrealMcpZipReader::FUnrealMcpZipReader(TConstArrayView<uint8> ZipBytes)
 FUnrealMcpZipReader::~FUnrealMcpZipReader()
 {
 	// Leaked on purpose (see the header): the entry list of one zip per download, not the zip bytes. Nothing calls into
-	// it again. A zip that did not open is cleaned up correctly by the engine: its source was never freed.
+	// it again. The engine cleans up a zip that did not open by itself, correctly: libzip never took (or freed) its source.
 	if (Reader->IsValid())
 		(void)Reader.Release();
 }

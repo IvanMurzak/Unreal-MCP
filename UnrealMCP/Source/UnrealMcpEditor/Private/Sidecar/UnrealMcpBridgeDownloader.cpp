@@ -74,11 +74,10 @@ bool FUnrealMcpBridgeDownloader::ExtractBridgeZip(const TArray<uint8>& ZipBytes,
 {
 	IFileManager& FM = IFileManager::Get();
 	IPlatformFile& PlatformFile = FPlatformFileManager::Get().GetPlatformFile();
-	const FString Parent = FPaths::GetPath(InTargetDir);
 	const FString Staging = InTargetDir + TEXT(".") + FGuid::NewGuid().ToString(EGuidFormats::Digits) + TEXT(".tmp");
 	if (!FM.MakeDirectory(*Staging, /*Tree*/ true))
 	{
-		OutError = FString::Printf(TEXT("MCP bridge download could not be written to '%s'."), *Parent);
+		OutError = FString::Printf(TEXT("MCP bridge download could not be written to '%s'."), *Staging);
 		return false;
 	}
 	ON_SCOPE_EXIT
@@ -86,28 +85,26 @@ bool FUnrealMcpBridgeDownloader::ExtractBridgeZip(const TArray<uint8>& ZipBytes,
 		FM.DeleteDirectory(*Staging, /*RequireExists*/ false, /*Tree*/ true);   // gone after a successful rename
 	};
 
+	const FUnrealMcpZipReader Reader(ZipBytes);
+	if (!Reader.IsValid())
 	{
-		const FUnrealMcpZipReader Reader(ZipBytes);
-		if (!Reader.IsValid())
+		OutError = TEXT("MCP bridge download is not a readable zip.");
+		return false;
+	}
+	for (const FString& Name : Reader.GetFileNames())
+	{
+		// The release zips are flat (the apphost alone). Write only single safe segments; skip the rest.
+		if (Name.IsEmpty() || Name.Contains(TEXT("/")) || Name.Contains(TEXT("\\")) || Name.Contains(TEXT(":"))
+			|| Name.Contains(TEXT("..")) || Name == FUnrealMcpSidecarManager::DownloadedBridgeMarkerName)
 		{
-			OutError = TEXT("MCP bridge download is not a readable zip.");
-			return false;
+			UE_LOG(LogUnrealMcp, Warning, TEXT("[Unreal-MCP] skipped bridge zip entry '%s'."), *Name);
+			continue;
 		}
-		for (const FString& Name : Reader.GetFileNames())
+		TArray<uint8> Data;
+		if (!Reader.TryReadFile(Name, Data) || !FFileHelper::SaveArrayToFile(Data, *(Staging / Name)))
 		{
-			// The release zips are flat (the apphost alone). Write only single safe segments; skip the rest.
-			if (Name.IsEmpty() || Name.Contains(TEXT("/")) || Name.Contains(TEXT("\\")) || Name.Contains(TEXT(":"))
-				|| Name.Contains(TEXT("..")) || Name == FUnrealMcpSidecarManager::DownloadedBridgeMarkerName)
-			{
-				UE_LOG(LogUnrealMcp, Warning, TEXT("[Unreal-MCP] skipped bridge zip entry '%s'."), *Name);
-				continue;
-			}
-			TArray<uint8> Data;
-			if (!Reader.TryReadFile(Name, Data) || !FFileHelper::SaveArrayToFile(Data, *(Staging / Name)))
-			{
-				OutError = FString::Printf(TEXT("MCP bridge download: failed to extract '%s'."), *Name);
-				return false;
-			}
+			OutError = FString::Printf(TEXT("MCP bridge download: failed to extract '%s'."), *Name);
+			return false;
 		}
 	}
 

@@ -9,7 +9,7 @@
 
 /**
  * Pure download-integrity specs (issue #155): the fail-closed SHA256SUMS verify-before-execute logic the
- * server manager runs BETWEEN the zip download and FZipArchiveReader/CreateProc. Every decision here is a
+ * server manager runs BETWEEN the zip download and FUnrealMcpZipReader/CreateProc. Every decision here is a
  * deterministic string/enum/map transform with no live download and no running server, so the whole
  * verdict is unit-asserted: the manifest URL build, the coreutils two-space parser (CRLF / '*' / garbage
  * tolerances), the EXACT-key RID lookup (no cross-match among the 7 RIDs), the case-insensitive digest

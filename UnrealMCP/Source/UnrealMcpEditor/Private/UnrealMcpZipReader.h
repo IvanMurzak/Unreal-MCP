@@ -21,14 +21,14 @@ class FUnrealMcpZipReader
 {
 public:
 	/** @p ZipBytes must outlive the reader. */
-	UNREALMCPEDITOR_API explicit FUnrealMcpZipReader(TConstArrayView<uint8> ZipBytes);
-	UNREALMCPEDITOR_API ~FUnrealMcpZipReader();
+	explicit FUnrealMcpZipReader(TConstArrayView<uint8> ZipBytes);
+	~FUnrealMcpZipReader();
 	FUnrealMcpZipReader(const FUnrealMcpZipReader&) = delete;
 	FUnrealMcpZipReader& operator=(const FUnrealMcpZipReader&) = delete;
 
-	UNREALMCPEDITOR_API bool IsValid() const;
-	UNREALMCPEDITOR_API TArray<FString> GetFileNames() const;
-	UNREALMCPEDITOR_API bool TryReadFile(const FString& Name, TArray<uint8>& OutData) const;
+	bool IsValid() const;
+	TArray<FString> GetFileNames() const;
+	bool TryReadFile(const FString& Name, TArray<uint8>& OutData) const;
 
 private:
 	TUniquePtr<FZipArchiveReader> Reader;

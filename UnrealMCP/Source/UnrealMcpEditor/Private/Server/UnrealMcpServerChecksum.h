@@ -10,7 +10,7 @@
  * `gamedev-mcp-server` binary: the `SHA256SUMS` manifest URL builder, the coreutils-format parser,
  * the exact-key RID digest lookup, the case-insensitive digest compare, and the single fail-closed
  * `VerifyZipChecksum` verdict. `FUnrealMcpServerManager::DownloadBinaryIfNeeded` calls this BETWEEN the
- * zip download and `FZipArchiveReader` / `FPlatformProcess::CreateProc` — so a downloaded server zip is
+ * zip download and `FUnrealMcpZipReader` / `FPlatformProcess::CreateProc` — so a downloaded server zip is
  * NEVER extracted or launched unless its SHA256 matches the release's published `SHA256SUMS` manifest
  * (issue #155). A compromised release asset or a trusted-CA MITM would otherwise yield arbitrary code
  * execution on the developer's machine.
@@ -95,7 +95,7 @@ public:
 	};
 
 	/**
-	 * The single fail-closed integrity decision the manager calls BEFORE FZipArchiveReader /
+	 * The single fail-closed integrity decision the manager calls BEFORE FUnrealMcpZipReader /
 	 * FPlatformProcess::CreateProc: parse the release's `SHA256SUMS`, find the entry for @p AssetZipName,
 	 * and compare it (case-insensitive hex) against the locally-computed SHA256 of the downloaded zip
 	 * (@p ActualZipHexDigest). Returns EChecksumVerdict::Verified ONLY when the manifest parsed, contained
