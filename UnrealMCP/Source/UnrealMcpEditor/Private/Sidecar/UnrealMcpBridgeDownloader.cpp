@@ -7,9 +7,9 @@
 #include "Sidecar/UnrealMcpSidecarManager.h"
 #include "UnrealMcpLog.h"
 #include "UnrealMcpProcessUtil.h"
+#include "UnrealMcpZipReader.h"
 
 #include "Async/Async.h"
-#include "FileUtilities/ZipArchiveReader.h"
 #include "HAL/FileManager.h"
 #include "HAL/PlatformFileManager.h"
 #include "HttpModule.h"
@@ -76,26 +76,18 @@ bool FUnrealMcpBridgeDownloader::ExtractBridgeZip(const TArray<uint8>& ZipBytes,
 	IPlatformFile& PlatformFile = FPlatformFileManager::Get().GetPlatformFile();
 	const FString Parent = FPaths::GetPath(InTargetDir);
 	const FString Staging = InTargetDir + TEXT(".") + FGuid::NewGuid().ToString(EGuidFormats::Digits) + TEXT(".tmp");
-	const FString StagingZip = Staging + TEXT(".zip");
-	if (!FM.MakeDirectory(*Staging, /*Tree*/ true) || !FFileHelper::SaveArrayToFile(ZipBytes, *StagingZip))
+	if (!FM.MakeDirectory(*Staging, /*Tree*/ true))
 	{
 		OutError = FString::Printf(TEXT("MCP bridge download could not be written to '%s'."), *Parent);
 		return false;
 	}
 	ON_SCOPE_EXIT
 	{
-		FM.Delete(*StagingZip, /*RequireExists*/ false, /*EvenReadOnly*/ true, /*Quiet*/ true);
 		FM.DeleteDirectory(*Staging, /*RequireExists*/ false, /*Tree*/ true);   // gone after a successful rename
 	};
 
 	{
-		IFileHandle* ZipHandle = PlatformFile.OpenRead(*StagingZip);
-		if (ZipHandle == nullptr)
-		{
-			OutError = TEXT("MCP bridge download could not be reopened for extraction.");
-			return false;
-		}
-		FZipArchiveReader Reader(ZipHandle); // owns the handle; closed before the staging zip is deleted
+		const FUnrealMcpZipReader Reader(ZipBytes);
 		if (!Reader.IsValid())
 		{
 			OutError = TEXT("MCP bridge download is not a readable zip.");

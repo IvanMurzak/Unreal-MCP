@@ -6,22 +6,18 @@
 #include "Server/UnrealMcpServerChecksum.h"
 #include "UnrealMcpLog.h"
 #include "UnrealMcpProcessUtil.h"
+#include "UnrealMcpZipReader.h"
 
 #include "HAL/PlatformProcess.h"
 #include "HAL/PlatformTime.h"
-#include "HAL/PlatformFileManager.h"
 #include "HAL/FileManager.h"
 #include "Misc/Paths.h"
 #include "Misc/FileHelper.h"
-#include "Misc/ScopeExit.h"
-#include "GenericPlatform/GenericPlatformFile.h"
 
 #include "HttpModule.h"
 #include "HttpManager.h"
 #include "Interfaces/IHttpRequest.h"
 #include "Interfaces/IHttpResponse.h"
-
-#include "FileUtilities/ZipArchiveReader.h"
 
 namespace
 {
@@ -109,31 +105,13 @@ bool FUnrealMcpServerManager::DownloadBinaryIfNeeded(FString& OutBinaryPath)
 	if (!VerifyDownloadedZip(ZipBytes, ServerVersion, FUnrealMcpServerChecksum::ServerZipAssetName(Rid)))
 		return false;
 
-	// Stage the downloaded bytes to a temp file and open it with FZipArchiveReader (libzip-backed: it inflates
-	// deflate entries on read). Mirror download-server.ts: find the binary at the shallowest path, then move it
-	// + its sidecar files (appsettings.json, NLog.config, server.json, …) into the install dir.
+	// Mirror download-server.ts: find the binary at the shallowest path, then extract it + its sidecar files
+	// (appsettings.json, NLog.config, server.json, …) into the install dir.
 	IFileManager& FM = IFileManager::Get();
-	// Absolute temp path: CreateTempFilename's dir is project-relative; OpenRead and SaveArrayToFile can resolve a
-	// relative path against different CWDs across the engine, so make it absolute to keep both on the same file.
-	const FString TempZipPath = FPaths::ConvertRelativePathToFull(
-		FPaths::CreateTempFilename(*FPaths::ProjectIntermediateDir(), TEXT("gamedev-mcp-server-"), TEXT(".zip")));
-	if (!FFileHelper::SaveArrayToFile(ZipBytes, *TempZipPath))
-	{
-		UE_LOG(LogUnrealMcp, Error, TEXT("[Unreal-MCP] could not stage the downloaded server zip."));
-		return false;
-	}
-	ON_SCOPE_EXIT { FM.Delete(*TempZipPath, /*RequireExists*/ false, /*EvenReadOnly*/ true, /*Quiet*/ true); };
-
-	IFileHandle* ZipHandle = FPlatformFileManager::Get().GetPlatformFile().OpenRead(*TempZipPath);
-	if (ZipHandle == nullptr)
-	{
-		UE_LOG(LogUnrealMcp, Error, TEXT("[Unreal-MCP] could not reopen the staged server zip at %s."), *TempZipPath);
-		return false;
-	}
-	FZipArchiveReader Reader(ZipHandle); // takes ownership of ZipHandle (closes it in its dtor)
+	const FUnrealMcpZipReader Reader(ZipBytes);
 	if (!Reader.IsValid())
 	{
-		UE_LOG(LogUnrealMcp, Error, TEXT("[Unreal-MCP] downloaded server zip is malformed/unreadable (%lld bytes staged)."),
+		UE_LOG(LogUnrealMcp, Error, TEXT("[Unreal-MCP] downloaded server zip is malformed/unreadable (%lld bytes)."),
 			(long long)ZipBytes.Num());
 		return false;
 	}

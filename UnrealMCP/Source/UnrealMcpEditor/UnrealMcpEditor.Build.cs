@@ -60,7 +60,7 @@ public class UnrealMcpEditor : ModuleRules
 			"DeveloperSettings",
 			// Local gamedev-mcp-server launch/supervision (FUnrealMcpServerManager, docs/ARCHITECTURE.md §7):
 			//  - HTTP          -> download the pinned server release zip on a cache miss (override/cache first)
-			//  - FileUtilities -> FZipArchiveReader (libzip-backed) to unpack the downloaded release zip
+			//  - FileUtilities -> FUnrealMcpZipReader wraps its FZipArchiveReader (libzip-backed) to unpack the downloaded release zip
 			"HTTP",
 			"FileUtilities",
 			// Slate main window (docs/ARCHITECTURE.md §7): nomad-tab registration via FGlobalTabmanager
