@@ -704,6 +704,15 @@ class UeJsonTests(unittest.TestCase):
             self.assertEqual(ci.module_names(path), ["A"])
 
 
+class PluginSourceTests(unittest.TestCase):
+    def test_only_the_wrapper_uses_the_engine_zip_reader(self):
+        """FZipArchiveReader's destructor corrupts the C heap (UnrealMcpZipReader.h). An editor spec cannot catch a new
+        use: the damage shows only later, or under macOS Guard Malloc."""
+        users = {file.name for folder in ("UnrealMCP/Source", "extensions", "samples") for file in (ROOT / folder).rglob("*")
+                 if file.suffix in (".h", ".cpp") and "FileUtilities/ZipArchiveReader.h" in file.read_text(encoding="utf-8", errors="replace")}
+        self.assertEqual(users, {"UnrealMcpZipReader.cpp"})
+
+
 class UeZenTests(unittest.TestCase):
     """DEV-296: every launched editor gets a private Zen (own data dir, own port), never the engine's 8558."""
 

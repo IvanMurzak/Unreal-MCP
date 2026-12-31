@@ -16,8 +16,6 @@
 #include "Sidecar/UnrealMcpBridgeDownloader.h"
 #include "Sidecar/UnrealMcpSidecarManager.h"
 
-#include <cstdlib>
-
 /**
  * The §6.8 bridge download (docs/ARCHITECTURE.md): the RID → release-asset URL contract, the github.com-only host
  * check it relies on, the shipped-manifest integrity gate (accept / tampered / missing entry / cross-RID / no
@@ -212,35 +210,6 @@ void FUnrealMcpBridgeDownloaderSpec::Define()
 			TestFalse(TEXT("error set"), Error.IsEmpty());
 			TestFalse(TEXT("not a zip"), BridgeDlSpecExtract(BridgeDlSpecBytes("abc"), Target, Error));
 			TestFalse(TEXT("nothing published"), FPaths::DirectoryExists(Target));
-		});
-	});
-
-	Describe("the zip reader", [this]()
-	{
-		AfterEach([]() { BridgeDlSpecCleanup(); });
-
-		It("leaves the C heap intact after reading a zip (the engine's reader writes to a freed 88-byte block)", [this]()
-		{
-			const FString Basename = FUnrealMcpSidecarManager::BridgeBinaryBasename();
-			const TArray<uint8> Zip = BridgeDlSpecZip({ { Basename, TEXT("apphost") } });
-			FString Error;
-			TestTrue(TEXT("extracted"), BridgeDlSpecExtract(Zip, BridgeDlSpecRoot() / TEXT("cache/0.0.1/win-x64"), Error));
-			// macOS calloc() trusts that free() zeroed a block, so a write after the free shows up in a "new" one. Other
-			// allocators clear it again and pass here either way.
-			constexpr int32 Words = 88 / sizeof(uint64);
-			TArray<void*> Blocks;
-			int32 Dirty = 0;
-			for (int32 Index = 0; Index < 4096; ++Index)
-			{
-				void* Memory = std::calloc(Words, sizeof(uint64));
-				Blocks.Add(Memory);
-				const volatile uint64* Block = static_cast<uint64*>(Memory); // volatile: the compiler may assume calloc zeroes
-				for (int32 Word = 0; Block && Word < Words; ++Word)
-					Dirty += Block[Word] != 0 ? 1 : 0;
-			}
-			for (void* Block : Blocks)
-				std::free(Block);
-			TestEqual(TEXT("non-zero words in fresh calloc() blocks"), Dirty, 0);
 		});
 	});
 
