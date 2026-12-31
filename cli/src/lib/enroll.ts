@@ -43,7 +43,7 @@ import {
 } from '@baizor/gamedev-cli-core';
 import { upsertProjectPin } from '../utils/pin-upsert.js';
 import { deriveProjectRoutingPin } from '../utils/port.js';
-import { asError } from '../utils/error.js';
+import { signInError } from '../utils/sign-in-store.js';
 import { fetchWithTimeout } from '../utils/http.js';
 import { emitProgress } from './progress.js';
 import type { ProgressCallback } from './types.js';
@@ -258,7 +258,7 @@ export async function enrollPlugin(opts: EnrollOptions): Promise<EnrollResult> {
       warnings,
     };
   } catch (err) {
-    const error = asError(err);
+    const error = signInError(err);
     const reason = error.name === 'AbortError' ? 'timeout' : 'network-error';
     return { kind: 'failure', success: false, reason, error };
   }

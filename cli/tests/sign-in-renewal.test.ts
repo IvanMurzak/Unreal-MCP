@@ -195,7 +195,7 @@ describe('the library', () => {
     world.signIn(3_600_000, 'https://ai-game.dev/');
     const auth = { storeBaseDir: world.store.baseDirectory, fetchImpl: route(() => {}) };
     const signIn = new CloudSignIn(auth, () => 0);
-    expect([`${CLOUD}/mcp`, 'http://ai-game.dev/mcp', 'https://ai-game.dev:8443', `${REMOTE}/mcp`, 'https://ai-game.dev.example.com'].map((url) => signIn.isFor(url)))
+    expect(await Promise.all([`${CLOUD}/mcp`, 'http://ai-game.dev/mcp', 'https://ai-game.dev:8443', `${REMOTE}/mcp`, 'https://ai-game.dev.example.com'].map((url) => signIn.isFor(url))))
       .toEqual([true, false, false, false, false]);
     expect(await signIn.renew()).toBeUndefined();
     expect(await signIn.read()).toBe(STALE);

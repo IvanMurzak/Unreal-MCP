@@ -32,7 +32,7 @@ export async function waitForReady(opts: WaitForReadyOptions = {}): Promise<Wait
   // The timeout covers reading and renewing the sign-in too.
   const start = now();
   const deadline = start + timeoutMs;
-  const signIn = new CloudSignIn(opts.machineAuth, () => Math.min(probeTimeoutMs, deadline - now()));
+  const signIn = new CloudSignIn(opts.machineAuth, () => deadline - now(), () => probeTimeoutMs);
 
   let conn: ResolvedConnection;
   try {

@@ -53,6 +53,8 @@ export interface ResolvedConnection {
   savedToken?: boolean;
   /** The machine's ai-game.dev sign-in is what this server takes: `token` is it, or undefined when it cannot be used. */
   signIn?: boolean;
+  /** `token` is undefined because the saved sign-in could not be read in time: retry, do not sign in again. */
+  signInReadTimedOut?: boolean;
   /** One is set for another server and was not sent there; `token` is another one, or undefined. */
   withheld?: WithheldToken;
 }
@@ -180,9 +182,10 @@ export async function resolveConnection(
     if (!isCloudMode(pluginConfig)) return conn;
     // The sign-in is consulted ONLY in Cloud mode — a Custom-mode host authenticates with its own
     // `token`/`authOption` gate and never a cloud credential — and only for the server that issued it.
-    if (conn.token !== undefined || !signIn.isFor(conn.url)) return { ...conn, cloud: true };
+    if (conn.token !== undefined) return { ...conn, cloud: true };
+    if (!(await signIn.isFor(conn.url))) return { ...conn, cloud: true, ...(signIn.readTimedOut ? { signInReadTimedOut: true } : {}) };
     const token = await signIn.read(conn.url);
-    return { ...conn, token, cloud: true, signIn: true, withheld: token === undefined ? conn.withheld : undefined };
+    return { ...conn, token, cloud: true, signIn: true, ...(signIn.readTimedOut ? { signInReadTimedOut: true } : {}), withheld: token === undefined ? conn.withheld : undefined };
   }
 
   // No host anywhere → deterministic localhost fallback, still honoring a marker

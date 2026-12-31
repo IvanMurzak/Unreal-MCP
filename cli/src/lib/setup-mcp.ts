@@ -19,13 +19,13 @@ import {
   pinUrl,
   isCloudUrl,
   toAuthServerRoot,
-  createProjectKeyResolver,
   unrealAdapter,
   ProjectKeyStore,
   type ProjectKeyResult,
   type SetupMcpCredential,
 } from '@baizor/gamedev-cli-core';
 import { createMachineCredentialProvider } from '../utils/cloud-sign-in.js';
+import { NO_KEY_READ_TIMEOUT_WARNING, SIGN_IN_READ_TIMEOUT_MESSAGE, createKeyResolver, isReadTimeout } from '../utils/sign-in-store.js';
 import { PLUGIN_SETTINGS, resolveConnection, resolveLocalConnection, appendMcp } from '../utils/config.js';
 import { renewalSignals } from '../utils/signal-hold.js';
 import { asError } from '../utils/error.js';
@@ -193,20 +193,25 @@ export async function setupMcp(opts: SetupMcpOptions): Promise<SetupMcpResult> {
             const lookup = opts.previousProjectKey ?? ((i: string, p: string) => new ProjectKeyStore().get(i, p)?.key);
             previousKey = lookup(issuer, pin);
           }
-          const resolver = opts.projectKeyResolver ?? createProjectKeyResolver(unrealAdapter, createMachineCredentialProvider(opts.machineAuth));
-          const outcome = await renewalSignals.run(() => resolver({
-            issuer,
-            pin,
-            engine: 'unreal',
-            label: projectDir,
-            machineName: opts.machineName,
-            regenerate: opts.regenerateKey === true,
-          }));
+          const resolver = opts.projectKeyResolver ?? createKeyResolver(createMachineCredentialProvider(opts.machineAuth));
+          // Read in vain for the connection already: do not wait for PowerShell a second time.
+          const outcome: ProjectKeyResult = 'signInReadTimedOut' in conn && conn.signInReadTimedOut
+            ? { kind: 'no-login', reason: SIGN_IN_READ_TIMEOUT_MESSAGE, codecFailure: 'timeout' }
+            : await renewalSignals.run(() => resolver({
+              issuer,
+              pin,
+              engine: 'unreal',
+              label: projectDir,
+              machineName: opts.machineName,
+              regenerate: opts.regenerateKey === true,
+            }));
           if (outcome.kind === 'ok') {
             key = outcome;
             warnings.push(...outcome.warnings);
           } else if (opts.regenerateKey) {
             throw new Error(`Could not regenerate the project key: ${outcome.reason}`);
+          } else if (isReadTimeout(outcome)) {
+            warnings.push(NO_KEY_READ_TIMEOUT_WARNING);
           } else {
             warnings.push(
               `No project key written (${outcome.reason}) — the config is URL-only and the agent signs in with its own OAuth. ` +

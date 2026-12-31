@@ -22,6 +22,7 @@ import { DEFAULT_CLOUD_AS_ROOT, type CloudSignIn } from './cloud-sign-in.js';
 import type { ResolvedConnection } from './config.js';
 import { fetchWithTimeout } from './http.js';
 import { LEGAL_REFUSAL, isLegalRefusal } from './legal-refusal.js';
+import { SIGN_IN_READ_TIMEOUT_MESSAGE } from './sign-in-store.js';
 import { isAbsoluteLoopbackHost } from './port.js';
 import type { McpServerErrorCode, McpServerState, McpServerStatus } from '../lib/types.js';
 
@@ -207,7 +208,7 @@ const CODE_OF: Record<ProbeFailure['state'], McpServerErrorCode> = {
 };
 
 /** The connection that was asked: it decides how the user signs in or starts the server. */
-type AskedConnection = Pick<ResolvedConnection, 'url' | 'source' | 'cloud' | 'savedToken' | 'withheld'> & { projectDir?: string };
+type AskedConnection = Pick<ResolvedConnection, 'url' | 'source' | 'cloud' | 'savedToken' | 'withheld' | 'signInReadTimedOut'> & { projectDir?: string };
 
 /** The probe's result as the public `server` object, with what to do about a failure. */
 export function describeServer(result: ProbeResult, conn: AskedConnection): McpServerStatus {
@@ -281,8 +282,9 @@ function failureMessage(failure: ProbeFailure, conn: AskedConnection): string {
 }
 
 /** What to do when the server refused the token, or the lack of one. */
-export function signInAdvice({ url, cloud, savedToken, withheld }: Pick<AskedConnection, 'url' | 'cloud' | 'savedToken' | 'withheld'>): string {
+export function signInAdvice({ url, cloud, savedToken, withheld, signInReadTimedOut }: Pick<AskedConnection, 'url' | 'cloud' | 'savedToken' | 'withheld' | 'signInReadTimedOut'>): string {
   const left = withheld ? `The token in ${withheld.from} is for ${withheld.server}, so it was not sent here. ` : '';
+  if (signInReadTimedOut) return left + SIGN_IN_READ_TIMEOUT_MESSAGE;
   if (cloud) {
     return left + (savedToken
       ? 'Click Authorize in the editor\'s AI Game Developer window (Tools menu): this project uses the sign-in saved there, '

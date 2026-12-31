@@ -3,9 +3,10 @@
 // (cli-core MachineCredentialStore state `missing`) may serve the project from a locally started editor; a sign-in
 // that cannot be used is reported (NOT_AUTHENTICATED), and an explicit --url / --token is used as is. Library-safe.
 
-import { decideLocalFallback, machineCredentialStatus, signedInButUnusableMessage, type CredentialStatus } from '@baizor/gamedev-cli-core';
+import { decideLocalFallback, signedInButUnusableMessage, type CredentialStatus } from '@baizor/gamedev-cli-core';
 import { connectsInCloudMode, DEFAULT_CLOUD_AS_ROOT, resolveConnection } from '../utils/config.js';
 import { cloudRoot } from '../utils/probe.js';
+import { SIGN_IN_READ_TIMEOUT_MESSAGE, savedSignInStatus } from '../utils/sign-in-store.js';
 import { liveOwnedEditorPid } from './session.js';
 import type { RunToolFailure } from './types.js';
 
@@ -23,6 +24,7 @@ export const LOCAL_FALLBACK_NOTE = 'Not signed in to ai-game.dev, so the project
  * then the call's message says it.
  */
 export async function signInRefusedMessage(projectDir: string, failure: RunToolFailure): Promise<string> {
+  if (failure.signInReadTimedOut) return SIGN_IN_READ_TIMEOUT_MESSAGE;
   const { url, token } = await resolveConnection({ projectDir, machineAuth: { readToken: async () => undefined } });
   return token === undefined && cloudRoot(url) === DEFAULT_CLOUD_AS_ROOT ? SIGNED_IN_BUT_UNUSABLE_MESSAGE : failure.message;
 }
@@ -44,7 +46,7 @@ export function usesProjectCloudMode(call: { projectDir?: string; url?: string; 
 export function mustStayInCloud(
   call: { projectDir?: string; url?: string; token?: string },
   // `missing` = never signed in; a store that cannot be read counts as a sign-in (fail safe).
-  state: () => CredentialState = machineCredentialStatus,
+  state: () => CredentialState = savedSignInStatus,
   cliEditorPid: (projectDir: string) => number | undefined = liveOwnedEditorPid,
 ): boolean {
   return usesProjectCloudMode(call) && cliEditorPid(call.projectDir!) === undefined

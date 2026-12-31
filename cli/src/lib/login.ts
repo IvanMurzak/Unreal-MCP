@@ -47,6 +47,7 @@ import {
 } from '@baizor/gamedev-cli-core';
 import * as path from 'path';
 import { asError } from '../utils/error.js';
+import { signInError } from '../utils/sign-in-store.js';
 import { emitProgress } from './progress.js';
 import type { ProgressCallback } from './types.js';
 
@@ -200,7 +201,7 @@ export async function login(opts: LoginOptions = {}): Promise<LoginResult> {
 
     return await commitToMachineStore(opts, baseUrl, sleep, result.credentials);
   } catch (err) {
-    return { kind: 'failure', success: false, reason: 'error', error: asError(err) };
+    return { kind: 'failure', success: false, reason: 'error', error: signInError(err) };
   }
 }
 
