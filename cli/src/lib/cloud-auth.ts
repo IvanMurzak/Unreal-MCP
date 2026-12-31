@@ -3,10 +3,9 @@
 // (cli-core MachineCredentialStore state `missing`) may serve the project from a locally started editor; a sign-in
 // that cannot be used is reported (NOT_AUTHENTICATED), and an explicit --url / --token is used as is. Library-safe.
 
-import { decideLocalFallback, signedInButUnusableMessage, type CredentialStatus } from '@baizor/gamedev-cli-core';
+import { decideLocalFallback, signedInButUnusableMessage, type CredentialStatus, SIGN_IN_READ_TIMEOUT_MESSAGE, savedSignInStatus } from '@baizor/gamedev-cli-core';
 import { connectsInCloudMode, DEFAULT_CLOUD_AS_ROOT, resolveConnection } from '../utils/config.js';
 import { cloudRoot } from '../utils/probe.js';
-import { SIGN_IN_READ_TIMEOUT_MESSAGE, savedSignInStatus } from '../utils/sign-in-store.js';
 import { liveOwnedEditorPid } from './session.js';
 import type { RunToolFailure } from './types.js';
 

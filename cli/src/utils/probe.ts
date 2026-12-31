@@ -16,13 +16,12 @@
 // feature-detect the desktop app uses for the same transition.)
 
 import { asError } from './error.js';
-import { classifyHttpFailure, networkFailureReason, serverErrorText, type NetworkFailureReason } from '@baizor/gamedev-cli-core';
+import { classifyHttpFailure, networkFailureReason, serverErrorText, type NetworkFailureReason, SIGN_IN_READ_TIMEOUT_MESSAGE } from '@baizor/gamedev-cli-core';
 import * as path from 'path';
 import { DEFAULT_CLOUD_AS_ROOT, type CloudSignIn } from './cloud-sign-in.js';
 import type { ResolvedConnection } from './config.js';
 import { fetchWithTimeout } from './http.js';
 import { LEGAL_REFUSAL, isLegalRefusal } from './legal-refusal.js';
-import { SIGN_IN_READ_TIMEOUT_MESSAGE } from './sign-in-store.js';
 import { isAbsoluteLoopbackHost } from './port.js';
 import type { McpServerErrorCode, McpServerState, McpServerStatus } from '../lib/types.js';
 

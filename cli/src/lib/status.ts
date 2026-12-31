@@ -8,7 +8,7 @@ import { PACKAGE_NAME, PACKAGE_VERSION } from '../version.js';
 import { readUProject } from '../utils/project.js';
 import { resolveConnection } from '../utils/config.js';
 import { CloudSignIn } from '../utils/cloud-sign-in.js';
-import { SIGN_IN_READ_LIMIT_MS } from '../utils/sign-in-store.js';
+import { SIGN_IN_READ_LIMIT_MS } from '@baizor/gamedev-cli-core';
 import { askWithRenewal, DEFAULT_PROBE_TIMEOUT_MS, describeServer, probePing, tokenProblem } from '../utils/probe.js';
 import { asError } from '../utils/error.js';
 import { blockingDialogOfProject } from './editor-modal.js';

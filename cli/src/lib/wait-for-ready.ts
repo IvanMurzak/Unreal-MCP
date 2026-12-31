@@ -5,7 +5,7 @@
 
 import { resolveConnection, type ResolvedConnection } from '../utils/config.js';
 import { CloudSignIn } from '../utils/cloud-sign-in.js';
-import { SIGN_IN_READ_TIMEOUT_MESSAGE } from '../utils/sign-in-store.js';
+import { SIGN_IN_READ_TIMEOUT_MESSAGE } from '@baizor/gamedev-cli-core';
 import { askWithRenewal, describeServer, probePing, probeTimedOut, serverStateText, tokenProblem } from '../utils/probe.js';
 import { asError } from '../utils/error.js';
 import { emitProgress } from './progress.js';

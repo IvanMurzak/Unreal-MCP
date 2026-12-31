@@ -40,10 +40,10 @@ import {
   normalizeRedeemResponse,
   unrealAdapter,
   type CredentialCodec,
+  signInError,
 } from '@baizor/gamedev-cli-core';
 import { upsertProjectPin } from '../utils/pin-upsert.js';
 import { deriveProjectRoutingPin } from '../utils/port.js';
-import { signInError } from '../utils/sign-in-store.js';
 import { fetchWithTimeout } from '../utils/http.js';
 import { emitProgress } from './progress.js';
 import type { ProgressCallback } from './types.js';

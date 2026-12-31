@@ -44,9 +44,9 @@ import {
   type DeviceAuthTransport,
   type MachineCredentials as CoreMachineCredentials,
   type TokenExchangeClient,
+  signInError,
 } from '@baizor/gamedev-cli-core';
 import * as path from 'path';
-import { signInError } from '../utils/sign-in-store.js';
 import { emitProgress } from './progress.js';
 import type { ProgressCallback } from './types.js';
 

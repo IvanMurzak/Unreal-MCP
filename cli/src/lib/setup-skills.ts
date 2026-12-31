@@ -13,7 +13,7 @@ import type { McpServerStatus, ProgressCallback } from './types.js';
 import { CLI_NAME } from './cli-guide.js';
 import { buildGuideFiles, RETIRED_SKILL_NAMES, SKILL_METADATA } from './skill-guides.js';
 import { CloudSignIn } from '../utils/cloud-sign-in.js';
-import { SIGN_IN_READ_LIMIT_MS } from '../utils/sign-in-store.js';
+import { SIGN_IN_READ_LIMIT_MS } from '@baizor/gamedev-cli-core';
 import { resolveConnection, type ResolvedConnection } from '../utils/config.js';
 import { askWithRenewal, describeServer, probePing, tokenProblem } from '../utils/probe.js';
 import { runSystemTool } from './run-tool.js';
