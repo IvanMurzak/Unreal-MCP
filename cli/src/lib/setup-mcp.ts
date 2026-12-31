@@ -19,7 +19,6 @@ import {
   pinUrl,
   isCloudUrl,
   toAuthServerRoot,
-  unrealAdapter,
   ProjectKeyStore,
   type ProjectKeyResult,
   type SetupMcpCredential,

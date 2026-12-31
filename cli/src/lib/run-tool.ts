@@ -61,7 +61,7 @@ async function invokeTool(routePrefix: string, opts: RunToolOptions): Promise<Ru
   const result = await askWithRenewal(conn, signIn, (token) => post(endpoint, token, body.json, opts));
   if (result.kind === 'success' || result.httpStatus !== 401) return result;
   const text = result.message.replace(/[.\s]+$/, '');
-  return { ...result, ...(conn.signInReadTimedOut ? { signInReadTimedOut: true } : {}), message: `${text}. ${signInAdvice({ ...conn, withheld: conn.withheld ?? opts.withheld })}` };
+  return { ...result, signInReadTimedOut: conn.signInReadTimedOut, message: `${text}. ${signInAdvice({ ...conn, withheld: conn.withheld ?? opts.withheld })}` };
 }
 
 function timeoutOf({ timeoutMs }: RunToolOptions): number {

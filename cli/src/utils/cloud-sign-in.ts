@@ -78,6 +78,8 @@ export function createMachineCredentialProvider(
 export class CloudSignIn {
   private readonly provider: MachineCredentialProvider;
   private deadline = 0;
+  /** {@link isFor} was asked: the {@link read} after it has the rest of the same time. */
+  private begun = false;
   /** The running call sent the refresh token. */
   private sent = false;
   private sends = 0;
@@ -105,6 +107,12 @@ export class CloudSignIn {
   /** Whether the sign-in was issued by the server of `cloudUrl`: only that server may get it. */
   async isFor(cloudUrl: string): Promise<boolean> {
     if (this.auth.readToken) return true;
+    this.deadline = Date.now() + this.limitMs();
+    this.begun = true;
+    return this.isIssuedBy(cloudUrl);
+  }
+
+  private async isIssuedBy(cloudUrl: string): Promise<boolean> {
     const state = await this.provider.store.readStateAsync({ timeoutMs: this.readLimit() });
     if (isReadTimeout(state)) this.noteReadTimeout();
     if (state.status === 'unreadable') return false;
@@ -128,8 +136,9 @@ export class CloudSignIn {
     return this.call(async () => (await this.provider.refresh({ family: 'plugin', readTimeoutMs: this.readLimit() })).accessToken, cloudUrl);
   }
 
+  /** The time a read of the store may take now. */
   private readLimit(): number {
-    return Math.max(0, Math.min(SIGN_IN_READ_LIMIT_MS, this.limitMs()));
+    return Math.max(0, Math.min(SIGN_IN_READ_LIMIT_MS, this.deadline - Date.now()));
   }
 
   private noteReadTimeout(): void {
@@ -139,11 +148,14 @@ export class CloudSignIn {
 
   private async call(run: () => Promise<string | undefined>, cloudUrl: string | undefined): Promise<string | undefined> {
     if (this.sends > 0 || this.readTimedOut) return undefined;
-    this.deadline = Date.now() + this.limitMs();
+    if (!this.begun) this.deadline = Date.now() + this.limitMs();
+    this.begun = false;
     try {
       const token = await renewalSignals.run(run);
+      // The whole limit again: a renewal that was sent may have ended after the deadline.
+      if (this.sent) this.deadline = Date.now() + this.limitMs();
       // Asked after the token was read: a `login` to another server may have replaced the sign-in since the command started.
-      return cloudUrl === undefined || (await this.isFor(cloudUrl)) ? token : undefined;
+      return cloudUrl === undefined || (await this.isIssuedBy(cloudUrl)) ? token : undefined;
     } catch (err) {
       if (isReadTimeout(err)) this.noteReadTimeout();
       verbose(`The ai-game.dev sign-in cannot be used: ${describeErrorWithCause(err)}`);

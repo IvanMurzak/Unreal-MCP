@@ -416,7 +416,7 @@ export interface RunToolFailure {
   message: string;
   error?: Error;
   /** The call had no token because the saved sign-in could not be read in time: retry, do not sign in again. */
-  signInReadTimedOut?: true;
+  signInReadTimedOut?: boolean;
 }
 
 export type RunToolResult = RunToolSuccess | RunToolFailure;

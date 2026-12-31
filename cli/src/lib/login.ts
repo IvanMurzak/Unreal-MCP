@@ -46,7 +46,6 @@ import {
   type TokenExchangeClient,
 } from '@baizor/gamedev-cli-core';
 import * as path from 'path';
-import { asError } from '../utils/error.js';
 import { signInError } from '../utils/sign-in-store.js';
 import { emitProgress } from './progress.js';
 import type { ProgressCallback } from './types.js';

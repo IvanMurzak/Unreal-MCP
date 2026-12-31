@@ -1,8 +1,10 @@
 // PowerShell does not answer, so the saved ai-game.dev sign-in cannot be read: every command ends in its own time and says
 // to retry, never to sign in, and no server gets a token.
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { MachineCredentialStore } from '@baizor/gamedev-cli-core';
+import { CloudSignIn } from '../src/utils/cloud-sign-in.js';
 import { readLimits, slowPowerShell } from './slow-powershell.js';
-import { CLOUD, World } from './token-servers.js';
+import { CLOUD, STALE, World } from './token-servers.js';
 
 const RETRY = 'could not be read in time';
 /** The reads of the commands without a time limit of their own end after this, not after 60 s. */
@@ -45,4 +47,23 @@ it.each(['status', 'tools'])('%s, which has no --timeout, waits for a limited ti
   expect(output).toContain(RETRY);
   expect(output).not.toMatch(/unreal-mcp-cli login|blocking read/);
   expect(Math.max(...readLimits(output))).toBeLessThanOrEqual(60_000);
+});
+
+it('the reads of one call share its limit', async () => {
+  const limits: number[] = [];
+  const real = MachineCredentialStore.prototype.readStateAsync;
+  const spy = vi.spyOn(MachineCredentialStore.prototype, 'readStateAsync').mockImplementation(async function (this: MachineCredentialStore, options) {
+    limits.push(options!.timeoutMs!);
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    return real.call(this, options);
+  });
+  try {
+    const signIn = new CloudSignIn({ storeBaseDir: world.store.baseDirectory }, () => 1000);
+    expect(await signIn.isFor(CLOUD)).toBe(true);
+    expect(await signIn.read(CLOUD)).toBe(STALE);
+    expect(limits.length).toBeGreaterThan(1);
+    expect(limits.at(-1)).toBeLessThanOrEqual(1000 - 90 * (limits.length - 1));
+  } finally {
+    spy.mockRestore();
+  }
 });

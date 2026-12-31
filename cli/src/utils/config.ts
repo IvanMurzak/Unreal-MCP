@@ -183,9 +183,9 @@ export async function resolveConnection(
     // The sign-in is consulted ONLY in Cloud mode — a Custom-mode host authenticates with its own
     // `token`/`authOption` gate and never a cloud credential — and only for the server that issued it.
     if (conn.token !== undefined) return { ...conn, cloud: true };
-    if (!(await signIn.isFor(conn.url))) return { ...conn, cloud: true, ...(signIn.readTimedOut ? { signInReadTimedOut: true } : {}) };
+    if (!(await signIn.isFor(conn.url))) return { ...conn, cloud: true, signInReadTimedOut: signIn.readTimedOut };
     const token = await signIn.read(conn.url);
-    return { ...conn, token, cloud: true, signIn: true, ...(signIn.readTimedOut ? { signInReadTimedOut: true } : {}), withheld: token === undefined ? conn.withheld : undefined };
+    return { ...conn, token, cloud: true, signIn: true, signInReadTimedOut: signIn.readTimedOut, withheld: token === undefined ? conn.withheld : undefined };
   }
 
   // No host anywhere → deterministic localhost fallback, still honoring a marker
