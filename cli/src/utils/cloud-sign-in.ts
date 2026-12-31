@@ -14,7 +14,7 @@ import {
   unrealAdapter,
   type CredentialCodec,
 } from '@baizor/gamedev-cli-core';
-import { SIGN_IN_READ_LIMIT_MS, SIGN_IN_READ_TIMEOUT_MESSAGE, isReadTimeout } from './sign-in-store.js';
+import { SIGN_IN_READ_LIMIT_MS, SIGN_IN_READ_TIMEOUT_MESSAGE, SIGN_IN_RECHECK_MS, isReadTimeout } from './sign-in-store.js';
 import { renewalSignals } from './signal-hold.js';
 import { verbose } from './ui.js';
 
@@ -109,11 +109,11 @@ export class CloudSignIn {
     if (this.auth.readToken) return true;
     this.deadline = Date.now() + this.limitMs();
     this.begun = true;
-    return this.isIssuedBy(cloudUrl);
+    return this.isIssuedBy(cloudUrl, this.readLimit());
   }
 
-  private async isIssuedBy(cloudUrl: string): Promise<boolean> {
-    const state = await this.provider.store.readStateAsync({ timeoutMs: this.readLimit() });
+  private async isIssuedBy(cloudUrl: string, timeoutMs: number): Promise<boolean> {
+    const state = await this.provider.store.readStateAsync({ timeoutMs });
     if (isReadTimeout(state)) this.noteReadTimeout();
     if (state.status === 'unreadable') return false;
     try {
@@ -152,10 +152,8 @@ export class CloudSignIn {
     this.begun = false;
     try {
       const token = await renewalSignals.run(run);
-      // The whole limit again: a renewal that was sent may have ended after the deadline.
-      if (this.sent) this.deadline = Date.now() + this.limitMs();
       // Asked after the token was read: a `login` to another server may have replaced the sign-in since the command started.
-      return cloudUrl === undefined || (await this.isIssuedBy(cloudUrl)) ? token : undefined;
+      return cloudUrl === undefined || (await this.isIssuedBy(cloudUrl, Math.max(SIGN_IN_RECHECK_MS, this.readLimit()))) ? token : undefined;
     } catch (err) {
       if (isReadTimeout(err)) this.noteReadTimeout();
       verbose(`The ai-game.dev sign-in cannot be used: ${describeErrorWithCause(err)}`);

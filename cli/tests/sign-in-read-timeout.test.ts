@@ -4,7 +4,7 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { MachineCredentialStore } from '@baizor/gamedev-cli-core';
 import { CloudSignIn } from '../src/utils/cloud-sign-in.js';
 import { readLimits, slowPowerShell } from './slow-powershell.js';
-import { CLOUD, STALE, World } from './token-servers.js';
+import { CLOUD, FRESH, STALE, World } from './token-servers.js';
 
 const RETRY = 'could not be read in time';
 /** The reads of the commands without a time limit of their own end after this, not after 60 s. */
@@ -16,7 +16,8 @@ let world: World;
 beforeEach(async () => { world = await World.create(); world.signIn(); world.configure({ connectionMode: 'Cloud', cloudUrl: CLOUD }); });
 afterEach(() => world.dispose());
 
-const run = (...args: string[]) => world.run(args, { NODE_OPTIONS: slowPowerShell(world.home, world.env.NODE_OPTIONS, CAP_MS) });
+const runAfter = (working: number, ...args: string[]) => world.run(args, { NODE_OPTIONS: slowPowerShell(world.home, world.env.NODE_OPTIONS, CAP_MS, working) });
+const run = (...args: string[]) => runAfter(0, ...args);
 
 const LIMITED: [string, string[]][] = [
   ['wait-for-ready', []],
@@ -58,11 +59,32 @@ it('the reads of one call share its limit', async () => {
     return real.call(this, options);
   });
   try {
-    const signIn = new CloudSignIn({ storeBaseDir: world.store.baseDirectory }, () => 1000);
+    const signIn = new CloudSignIn({ storeBaseDir: world.store.baseDirectory }, () => 10_000);
     expect(await signIn.isFor(CLOUD)).toBe(true);
     expect(await signIn.read(CLOUD)).toBe(STALE);
     expect(limits.length).toBeGreaterThan(1);
-    expect(limits.at(-1)).toBeLessThanOrEqual(1000 - 90 * (limits.length - 1));
+    expect(limits.at(-1)).toBeLessThanOrEqual(10_000 - 90 * (limits.length - 1));
+  } finally {
+    spy.mockRestore();
+  }
+});
+
+it.each([['status', []], ['run-tool', ['ping']]] as [string, string[]][])('%s: the read that times out is the one before the renewal of a refused sign-in', async (name, args) => {
+  const { output } = await runAfter(3, name, ...args);
+  expect(output).toContain(RETRY);
+  expect(output).not.toMatch(/unreal-mcp-cli login/);
+  expect(readLimits(output).length).toBeGreaterThan(0);
+});
+
+it('a token renewed after the limit is used', async () => {
+  world.signIn(-60_000);
+  const renewed = Date.now() + 300;
+  const spy = vi.spyOn(MachineCredentialStore.prototype, 'readStateAsync');
+  world.renewDelayMs = 400;
+  const signIn = new CloudSignIn({ storeBaseDir: world.store.baseDirectory, fetchImpl: (url, init) => fetch(String(url).replace(CLOUD, world.authUrl), init) }, () => renewed - Date.now());
+  try {
+    expect(await signIn.read(CLOUD)).toBe(FRESH);
+    expect(spy.mock.lastCall![0]!.timeoutMs).toBeGreaterThanOrEqual(5000);
   } finally {
     spy.mockRestore();
   }

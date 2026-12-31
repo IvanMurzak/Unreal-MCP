@@ -13,6 +13,7 @@ import type { McpServerStatus, ProgressCallback } from './types.js';
 import { CLI_NAME } from './cli-guide.js';
 import { buildGuideFiles, RETIRED_SKILL_NAMES, SKILL_METADATA } from './skill-guides.js';
 import { CloudSignIn } from '../utils/cloud-sign-in.js';
+import { SIGN_IN_READ_LIMIT_MS } from '../utils/sign-in-store.js';
 import { resolveConnection, type ResolvedConnection } from '../utils/config.js';
 import { askWithRenewal, describeServer, probePing, tokenProblem } from '../utils/probe.js';
 import { runSystemTool } from './run-tool.js';
@@ -220,7 +221,7 @@ export const EDITOR_SKILLS_STAGING = 'Saved/UnrealMcp/skills-staging';
  */
 async function generateEditorSkills(projectDir: string, skillsPath: string, opts: SetupSkillsOptions): Promise<EditorSkillsOutcome> {
   const timeoutMs = opts.probeTimeoutMs ?? 3000;
-  const signIn = new CloudSignIn({}, () => timeoutMs);
+  const signIn = new CloudSignIn({}, () => SIGN_IN_READ_LIMIT_MS, () => timeoutMs);
   let conn: ResolvedConnection;
   try {
     conn = await resolveConnection({ projectDir, url: opts.url, token: opts.token }, signIn);
