@@ -6,6 +6,7 @@
 #include "Extensions/UnrealMcpUProjectPlugins.h"
 #include "Extensions/UnrealMcpExtensionManager.h" // FUnrealMcpExtensionRecord (runtime module, reached via PrivateIncludePaths)
 #include "UnrealMcpLog.h"
+#include "UnrealMcpZipReader.h"
 
 #include "Dom/JsonObject.h"
 #include "Serialization/JsonReader.h"
@@ -32,8 +33,6 @@
 #include "HttpManager.h"
 #include "Interfaces/IHttpRequest.h"
 #include "Interfaces/IHttpResponse.h"
-
-#include "FileUtilities/ZipArchiveReader.h"
 
 namespace
 {
@@ -600,26 +599,10 @@ bool FUnrealMcpExtensionInstaller::DownloadAndExtract(const FString& Url, double
 		return false;
 	}
 
-	// Stage the bytes to a temp file and open with FZipArchiveReader (libzip-backed), exactly as the server
-	// manager does. Extract every entry into a fresh dir, zip-slip-guarded, then return the dir holding the
+	// Extract every entry into a fresh dir, zip-slip-guarded, then return the dir holding the
 	// shallowest .uplugin as the plugin root for PlacePluginDir.
 	IFileManager& FM = IFileManager::Get();
-	const FString TempZip = FPaths::ConvertRelativePathToFull(
-		FPaths::CreateTempFilename(*FPaths::ProjectIntermediateDir(), TEXT("unreal-mcp-ext-"), TEXT(".zip")));
-	if (!FFileHelper::SaveArrayToFile(State->Bytes, *TempZip))
-	{
-		OutError = TEXT("could not stage the downloaded extension zip");
-		return false;
-	}
-	ON_SCOPE_EXIT { FM.Delete(*TempZip, /*RequireExists*/ false, /*EvenReadOnly*/ true, /*Quiet*/ true); };
-
-	IFileHandle* ZipHandle = FPlatformFileManager::Get().GetPlatformFile().OpenRead(*TempZip);
-	if (ZipHandle == nullptr)
-	{
-		OutError = TEXT("could not reopen the staged extension zip");
-		return false;
-	}
-	FZipArchiveReader Reader(ZipHandle); // takes ownership of the handle
+	const FUnrealMcpZipReader Reader(State->Bytes);
 	if (!Reader.IsValid())
 	{
 		OutError = TEXT("the downloaded extension zip is malformed / unreadable");
