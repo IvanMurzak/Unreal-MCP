@@ -14,6 +14,7 @@ import {
   unrealAdapter,
   type CredentialCodec,
 } from '@baizor/gamedev-cli-core';
+import { SIGN_IN_READ_LIMIT_MS, SIGN_IN_READ_TIMEOUT_MESSAGE, SIGN_IN_RECHECK_MS, isReadTimeout } from './sign-in-store.js';
 import { renewalSignals } from './signal-hold.js';
 import { verbose } from './ui.js';
 
@@ -77,14 +78,25 @@ export function createMachineCredentialProvider(
 export class CloudSignIn {
   private readonly provider: MachineCredentialProvider;
   private deadline = 0;
+  /** {@link isFor} was asked: the {@link read} after it has the rest of the same time. */
+  private begun = false;
   /** The running call sent the refresh token. */
   private sent = false;
   private sends = 0;
+  /** The saved sign-in could not be read in time; it is not read again. */
+  readTimedOut = false;
 
-  /** `limitMs`: how long a call may wait for the store's lock, asked when it starts. No renewal is sent after it. */
-  constructor(private readonly auth: MachineAuthOptions = {}, private readonly limitMs: () => number = () => ACQUIRE_BUDGET) {
+  /**
+   * `limitMs`: how long a call may wait for the store to be read (at most 60 s) and for its lock, asked when it starts. No
+   * renewal is sent after it. `maxLockWaitMs`: how much of it may go into the wait for the lock.
+   */
+  constructor(
+    private readonly auth: MachineAuthOptions = {},
+    private readonly limitMs: () => number = () => ACQUIRE_BUDGET,
+    maxLockWaitMs: () => number = () => Infinity,
+  ) {
     this.provider = createMachineCredentialProvider(auth, {
-      lock: new TimedLock(auth.storeBaseDir, () => this.deadline - Date.now(), () => this.sent),
+      lock: new TimedLock(auth.storeBaseDir, () => this.deadline - Date.now(), () => this.sent, maxLockWaitMs),
       onSend: () => {
         this.sent = true;
         this.sends++;
@@ -93,10 +105,19 @@ export class CloudSignIn {
   }
 
   /** Whether the sign-in was issued by the server of `cloudUrl`: only that server may get it. */
-  isFor(cloudUrl: string): boolean {
+  async isFor(cloudUrl: string): Promise<boolean> {
     if (this.auth.readToken) return true;
+    this.deadline = Date.now() + this.limitMs();
+    this.begun = true;
+    return this.isIssuedBy(cloudUrl, this.readLimit());
+  }
+
+  private async isIssuedBy(cloudUrl: string, timeoutMs: number): Promise<boolean> {
+    const state = await this.provider.store.readStateAsync({ timeoutMs });
+    if (isReadTimeout(state)) this.noteReadTimeout();
+    if (state.status === 'unreadable') return false;
     try {
-      const issuer = this.provider.store.read()?.serverTarget?.trim() || DEFAULT_CLOUD_AS_ROOT;
+      const issuer = (state.status === 'ok' && state.credentials.serverTarget?.trim()) || DEFAULT_CLOUD_AS_ROOT;
       return new URL(issuer).origin === new URL(cloudUrl).origin;
     } catch {
       return false;
@@ -106,23 +127,35 @@ export class CloudSignIn {
   /** The stored access token for `cloudUrl`, renewed when it is about to expire; undefined when there is no usable one. */
   async read(cloudUrl?: string): Promise<string | undefined> {
     if (this.auth.readToken) return this.auth.readToken();
-    return this.call(() => this.provider.getAccessToken({ family: 'plugin' }), cloudUrl);
+    return this.call(() => this.provider.getAccessToken({ family: 'plugin', readTimeoutMs: this.readLimit() }), cloudUrl);
   }
 
   /** The new access token after the server refused the stored one; undefined when it did not work. */
   async renew(cloudUrl?: string): Promise<string | undefined> {
     if (this.auth.readToken) return undefined;
-    return this.call(async () => (await this.provider.refresh({ family: 'plugin' })).accessToken, cloudUrl);
+    return this.call(async () => (await this.provider.refresh({ family: 'plugin', readTimeoutMs: this.readLimit() })).accessToken, cloudUrl);
+  }
+
+  /** The time a read of the store may take now. */
+  private readLimit(): number {
+    return Math.max(0, Math.min(SIGN_IN_READ_LIMIT_MS, this.deadline - Date.now()));
+  }
+
+  private noteReadTimeout(): void {
+    this.readTimedOut = true;
+    verbose(SIGN_IN_READ_TIMEOUT_MESSAGE);
   }
 
   private async call(run: () => Promise<string | undefined>, cloudUrl: string | undefined): Promise<string | undefined> {
-    if (this.sends > 0) return undefined;
-    this.deadline = Date.now() + this.limitMs();
+    if (this.sends > 0 || this.readTimedOut) return undefined;
+    if (!this.begun) this.deadline = Date.now() + this.limitMs();
+    this.begun = false;
     try {
       const token = await renewalSignals.run(run);
       // Asked after the token was read: a `login` to another server may have replaced the sign-in since the command started.
-      return cloudUrl === undefined || this.isFor(cloudUrl) ? token : undefined;
+      return cloudUrl === undefined || (await this.isIssuedBy(cloudUrl, Math.max(SIGN_IN_RECHECK_MS, this.readLimit()))) ? token : undefined;
     } catch (err) {
+      if (isReadTimeout(err)) this.noteReadTimeout();
       verbose(`The ai-game.dev sign-in cannot be used: ${describeErrorWithCause(err)}`);
       return undefined;
     } finally {
@@ -141,18 +174,19 @@ function isWritable(directory: string): boolean {
   }
 }
 
-/** The lock of the credential store, waited for no longer than `remainingMs`. Once `sent`, a repeat is always allowed. */
+/** The lock of the credential store, waited for no longer than `remainingMs` and `maxWaitMs`. Once `sent`, a repeat is always allowed. */
 class TimedLock extends MachineCredentialLock {
   constructor(
     private readonly directory: string | undefined,
     private readonly remainingMs: () => number,
     private readonly sent: () => boolean,
+    private readonly maxWaitMs: () => number,
   ) {
     super(directory);
   }
 
   override async withLock<T>(fn: () => T | Promise<T>): Promise<T> {
-    const lock = new MachineCredentialLock(this.directory, { acquireBudgetMs: Math.max(0, this.remainingMs()), onWarning: verbose });
+    const lock = new MachineCredentialLock(this.directory, { acquireBudgetMs: Math.max(0, Math.min(this.maxWaitMs(), this.remainingMs())), onWarning: verbose });
     const busy = () => new CredentialLockBusyError(this.lockPath, 0);
     if (!isWritable(path.dirname(this.lockPath))) throw busy();
     try {

@@ -4,7 +4,6 @@ import * as path from 'path';
 import { EXIT_CODES } from '@baizor/gamedev-cli-core';
 import { EDITOR_SKILLS_HINT, setupSkills } from '../src/lib/setup-skills.js';
 import { buildGuideFiles, EXIT_CODE_ACTIONS } from '../src/lib/skill-guides.js';
-import { LEGAL_REFUSAL } from '../src/utils/legal-refusal.js';
 import { RQL_LANGUAGE, RQL_RECIPES } from '../src/lib/cli-guide.js';
 import { makeTempDir, rmTempDir, writeUProject } from './helpers.js';
 import { probePing } from '../src/utils/probe.js';
@@ -119,7 +118,7 @@ describe('the unreal-mcp-cli skill', () => {
   });
 
   it('advises on every failing exit code of the shared contract', () => {
-    const contract = new Set<number>([...EXIT_CODES.map((e) => e.code), LEGAL_REFUSAL.exitCode]);
+    const contract = new Set<number>(EXIT_CODES.map((e) => e.code));
     const failing = [...contract].filter((c) => c > 1).sort((a, b) => a - b);
     expect(Object.keys(EXIT_CODE_ACTIONS).map(Number)).toEqual(failing);
     const exitLine = skillMd().split('\n').find((l) => l.startsWith('Exit codes: '))!;

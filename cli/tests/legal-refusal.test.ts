@@ -1,5 +1,5 @@
 // The account must accept the new Terms (HTTP 451, LEGAL_ACCEPTANCE_REQUIRED): each command prints the server's text and
-// exits 4, without a renewal of the sign-in, a wait or a new editor. Passes with a cli-core that knows the code or not.
+// exits 4, without a renewal of the sign-in, a wait or a new editor.
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { classifyToolFailure } from '../src/lib/tool-outcome.js';
 import type { RunToolFailure } from '../src/lib/types.js';

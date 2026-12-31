@@ -2,11 +2,12 @@
 
 import {
   classifyEditorStartFailure,
+  classifyToolFailure as classifySharedToolFailure,
   serverErrorText,
   type EditorSessionErrorReason,
+  type ToolFailureClass,
 } from '@baizor/gamedev-cli-core';
 import { modalDialogInToolError } from './editor-modal.js';
-import { classifyToolFailure as classifySharedToolFailure, type ToolFailureKind } from '../utils/legal-refusal.js';
 import { FAILURE, type FailureKind } from '../utils/output.js';
 import { isToolSuccess } from './session.js';
 import type { RunToolFailure } from './types.js';
@@ -29,7 +30,7 @@ export const NOT_STARTED_BUILD =
   'The project\'s C++ code does not compile, so no editor was started (fix it; `unreal-mcp-cli compile` rebuilds without an editor):';
 
 /** This CLI's failure kind of each shared error code. */
-const KIND_OF: Record<ToolFailureKind['code'], FailureKind> = {
+const KIND_OF: Record<ToolFailureClass['code'], FailureKind> = {
   USAGE: FAILURE.usage,
   NOT_FOUND: FAILURE.projectNotFound,
   NOT_AUTHENTICATED: FAILURE.notAuthenticated,
@@ -43,7 +44,7 @@ const KIND_OF: Record<ToolFailureKind['code'], FailureKind> = {
 };
 
 /** The shared class as this CLI's failure kind, keeping the server's HTTP status. */
-function kindOf(shared: ToolFailureKind, kind: FailureKind = KIND_OF[shared.code]): FailureKind {
+function kindOf(shared: ToolFailureClass, kind: FailureKind = KIND_OF[shared.code]): FailureKind {
   return shared.httpStatus === undefined ? kind : { ...kind, httpStatus: shared.httpStatus };
 }
 

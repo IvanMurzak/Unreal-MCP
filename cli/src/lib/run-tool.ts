@@ -37,8 +37,7 @@ async function invokeTool(routePrefix: string, opts: RunToolOptions): Promise<Ru
 
   let conn: ResolvedConnection | undefined;
   // Waited for once: when the sign-in could not be read before the call, a refused call does not wait again.
-  const signIn = new CloudSignIn(opts.machineAuth, () =>
-    conn?.signIn && conn.token === undefined ? 0 : Math.min(timeoutOf(opts), MAX_LOCK_WAIT_MS));
+  const signIn = new CloudSignIn(opts.machineAuth, () => timeoutOf(opts), () => (conn?.signIn && conn.token === undefined ? 0 : MAX_LOCK_WAIT_MS));
   try {
     conn = await resolveConnection({ projectDir: opts.projectDir, url: opts.url, token: opts.token }, signIn);
   } catch (err) {
@@ -62,7 +61,7 @@ async function invokeTool(routePrefix: string, opts: RunToolOptions): Promise<Ru
   const result = await askWithRenewal(conn, signIn, (token) => post(endpoint, token, body.json, opts));
   if (result.kind === 'success' || result.httpStatus !== 401) return result;
   const text = result.message.replace(/[.\s]+$/, '');
-  return { ...result, message: `${text}. ${signInAdvice({ ...conn, withheld: conn.withheld ?? opts.withheld })}` };
+  return { ...result, signInReadTimedOut: conn.signInReadTimedOut, message: `${text}. ${signInAdvice({ ...conn, withheld: conn.withheld ?? opts.withheld })}` };
 }
 
 function timeoutOf({ timeoutMs }: RunToolOptions): number {

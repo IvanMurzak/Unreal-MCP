@@ -8,6 +8,7 @@ import { PACKAGE_NAME, PACKAGE_VERSION } from '../version.js';
 import { readUProject } from '../utils/project.js';
 import { resolveConnection } from '../utils/config.js';
 import { CloudSignIn } from '../utils/cloud-sign-in.js';
+import { SIGN_IN_READ_LIMIT_MS } from '../utils/sign-in-store.js';
 import { askWithRenewal, DEFAULT_PROBE_TIMEOUT_MS, describeServer, probePing, tokenProblem } from '../utils/probe.js';
 import { asError } from '../utils/error.js';
 import { blockingDialogOfProject } from './editor-modal.js';
@@ -76,8 +77,9 @@ export async function getStatus(opts: StatusOptions = {}): Promise<StatusReport>
   // Resolve a connection when we have either a project or an explicit URL.
   if (projectDir || opts.url) {
     try {
-      // `status` answers in a few seconds: it waits for the credential store no longer than for the server.
-      const signIn = new CloudSignIn(opts.machineAuth, () => opts.probeTimeoutMs ?? DEFAULT_PROBE_TIMEOUT_MS);
+      // `status` answers in a few seconds: it waits for a locked credential store no longer than for the server. Reading the
+      // store may take longer, when PowerShell starts slowly.
+      const signIn = new CloudSignIn(opts.machineAuth, () => SIGN_IN_READ_LIMIT_MS, () => opts.probeTimeoutMs ?? DEFAULT_PROBE_TIMEOUT_MS);
       const conn = await resolveConnection({ projectDir, url: opts.url, token: opts.token }, signIn);
       report.connection = { url: conn.url, source: conn.source, hasToken: conn.token !== undefined };
 

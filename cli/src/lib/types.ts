@@ -415,6 +415,8 @@ export interface RunToolFailure {
   data?: unknown;
   message: string;
   error?: Error;
+  /** The call had no token because the saved sign-in could not be read in time: retry, do not sign in again. */
+  signInReadTimedOut?: boolean;
 }
 
 export type RunToolResult = RunToolSuccess | RunToolFailure;
@@ -470,7 +472,7 @@ export interface SetupMcpOptions {
    */
   previousProjectKey?: (issuer: string, pin: string) => string | undefined;
   /**
-   * Resolves the Cloud project key. Defaults to cli-core's `createProjectKeyResolver(unrealAdapter)` over
+   * Resolves the Cloud project key. Defaults to cli-core's `getOrMintProjectKey` over
    * the machine credential store + `~/.ai-game-dev/project-keys.json`. Test injection.
    */
   projectKeyResolver?: ProjectKeyResolver;

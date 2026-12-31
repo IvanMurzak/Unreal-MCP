@@ -5,6 +5,7 @@
 
 import { resolveConnection, type ResolvedConnection } from '../utils/config.js';
 import { CloudSignIn } from '../utils/cloud-sign-in.js';
+import { SIGN_IN_READ_TIMEOUT_MESSAGE } from '../utils/sign-in-store.js';
 import { askWithRenewal, describeServer, probePing, probeTimedOut, serverStateText, tokenProblem } from '../utils/probe.js';
 import { asError } from '../utils/error.js';
 import { emitProgress } from './progress.js';
@@ -32,7 +33,7 @@ export async function waitForReady(opts: WaitForReadyOptions = {}): Promise<Wait
   // The timeout covers reading and renewing the sign-in too.
   const start = now();
   const deadline = start + timeoutMs;
-  const signIn = new CloudSignIn(opts.machineAuth, () => Math.min(probeTimeoutMs, deadline - now()));
+  const signIn = new CloudSignIn(opts.machineAuth, () => deadline - now(), () => probeTimeoutMs);
 
   let conn: ResolvedConnection;
   try {
@@ -44,6 +45,10 @@ export async function waitForReady(opts: WaitForReadyOptions = {}): Promise<Wait
   const { url } = conn;
   const badToken = tokenProblem(conn.token);
   if (badToken) return { kind: 'failure', success: false, url, elapsedMs: 0, attempts: 0, lastReason: badToken, error: new Error(badToken), invalidInput: true };
+  // Without the token the server refuses every probe.
+  if (conn.signInReadTimedOut) {
+    return { kind: 'failure', success: false, url, elapsedMs: now() - start, attempts: 0, lastReason: SIGN_IN_READ_TIMEOUT_MESSAGE, error: new Error(SIGN_IN_READ_TIMEOUT_MESSAGE) };
+  }
 
   // A project's editor that cannot start its Zen server never answers: say why instead of waiting out the timeout.
   const project = opts.projectDir ? readUProject(opts.projectDir) : null;
