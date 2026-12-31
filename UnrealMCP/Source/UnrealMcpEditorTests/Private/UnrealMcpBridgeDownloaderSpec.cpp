@@ -228,16 +228,17 @@ void FUnrealMcpBridgeDownloaderSpec::Define()
 			// macOS calloc() trusts that free() zeroed a block, so a write after the free shows up in a "new" one. Other
 			// allocators clear it again and pass here either way.
 			constexpr int32 Words = 88 / sizeof(uint64);
-			TArray<uint64*> Blocks;
+			TArray<void*> Blocks;
 			int32 Dirty = 0;
 			for (int32 Index = 0; Index < 4096; ++Index)
 			{
-				uint64* Block = static_cast<uint64*>(std::calloc(Words, sizeof(uint64)));
-				Blocks.Add(Block);
+				void* Memory = std::calloc(Words, sizeof(uint64));
+				Blocks.Add(Memory);
+				const volatile uint64* Block = static_cast<uint64*>(Memory); // volatile: the compiler may assume calloc zeroes
 				for (int32 Word = 0; Block && Word < Words; ++Word)
 					Dirty += Block[Word] != 0 ? 1 : 0;
 			}
-			for (uint64* Block : Blocks)
+			for (void* Block : Blocks)
 				std::free(Block);
 			TestEqual(TEXT("non-zero words in fresh calloc() blocks"), Dirty, 0);
 		});

@@ -77,7 +77,7 @@ bool FUnrealMcpBridgeDownloader::ExtractBridgeZip(const TArray<uint8>& ZipBytes,
 	const FString Staging = InTargetDir + TEXT(".") + FGuid::NewGuid().ToString(EGuidFormats::Digits) + TEXT(".tmp");
 	if (!FM.MakeDirectory(*Staging, /*Tree*/ true))
 	{
-		OutError = FString::Printf(TEXT("MCP bridge download could not be written to '%s'."), *Staging);
+		OutError = FString::Printf(TEXT("MCP bridge download could not be written to '%s'."), *FPaths::GetPath(InTargetDir));
 		return false;
 	}
 	ON_SCOPE_EXIT
