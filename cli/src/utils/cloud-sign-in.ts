@@ -174,8 +174,36 @@ function isWritable(directory: string): boolean {
   }
 }
 
+/**
+ * A lock whose `withLock` holds another one. cli-core, which saves a renewed sign-in on `process.exit` too, refreshes and
+ * releases the lock it was given: both go to the one that is held, or `credentials.lock` would stay behind for 60 s.
+ */
+export class ForwardingLock extends MachineCredentialLock {
+  private inner: MachineCredentialLock | undefined;
+
+  /** `fn` in the hold of the acquired `lock`, which is released after it. */
+  protected async hold<T>(lock: MachineCredentialLock, fn: () => T | Promise<T>): Promise<T> {
+    this.inner = lock;
+    try {
+      return await fn();
+    } finally {
+      this.inner = undefined;
+      lock.release();
+    }
+  }
+
+  override refresh(): boolean {
+    return this.inner ? this.inner.refresh() : super.refresh();
+  }
+
+  override release(): void {
+    if (this.inner) this.inner.release();
+    else super.release();
+  }
+}
+
 /** The lock of the credential store, waited for no longer than `remainingMs` and `maxWaitMs`. Once `sent`, a repeat is always allowed. */
-class TimedLock extends MachineCredentialLock {
+class TimedLock extends ForwardingLock {
   constructor(
     private readonly directory: string | undefined,
     private readonly remainingMs: () => number,
@@ -196,11 +224,9 @@ class TimedLock extends MachineCredentialLock {
       verbose(`Cannot lock the credential store: ${describeErrorWithCause(err)}`);
       throw busy();
     }
-    try {
+    return this.hold(lock, () => {
       if (!this.sent() && this.remainingMs() <= 0) throw busy();
-      return await fn();
-    } finally {
-      lock.release();
-    }
+      return fn();
+    });
   }
 }
